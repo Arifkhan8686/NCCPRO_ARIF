@@ -1,0 +1,145 @@
+<resources>
+    <string name="app_name">NCC Pro</string>
+
+    <!-- Brand -->
+    <string name="brand_ncc">NCC</string>
+    <string name="brand_pro_badge">PRO</string>
+    <string name="brand_tagline">Cinema-Grade Mobile Studio</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Studio</string>
+    <string name="nav_templates">Templates</string>
+    <string name="nav_exports">Exports</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home Dashboard -->
+    <string name="action_new_project">New Project</string>
+    <string name="action_new_project_subtitle">Multi-track timeline · Up to 4K</string>
+    <string name="action_new_video">New Video</string>
+    <string name="action_new_video_subtitle">Edit clips &amp; audio</string>
+    <string name="action_photo_editing">Photo Editing</string>
+    <string name="action_photo_editing_subtitle">Color grade &amp; slides</string>
+
+    <!-- Studio Tools -->
+    <string name="section_studio_tools">Studio Tools</string>
+    <string name="tool_templates">Templates</string>
+    <string name="tool_auto_captions">Auto Captions</string>
+    <string name="tool_ai_tools">AI Tools</string>
+    <string name="tool_bg_remover">BG Remover</string>
+    <string name="tool_video_effects">Video Effects</string>
+    <string name="tool_export_history">Exports</string>
+
+    <!-- Templates -->
+    <string name="section_trending_templates">Trending Templates</string>
+    <string name="action_see_all">See All</string>
+    <string name="action_use_template">Use Template</string>
+    <string name="templates_screen_title">Studio Templates</string>
+    <string name="templates_screen_subtitle">Start faster with pre-styled ratios, pacing &amp; LUT presets</string>
+
+    <!-- Projects -->
+    <string name="section_projects">My Projects</string>
+    <string name="tab_recent_projects">Recent Projects</string>
+    <string name="tab_draft_projects">Draft Projects</string>
+    <string name="search_projects_hint">Search projects…</string>
+    <string name="empty_recent_title">No projects yet</string>
+    <string name="empty_recent_subtitle">Tap New Project or choose a template to launch your first edit.</string>
+    <string name="empty_drafts_title">No draft projects</string>
+    <string name="empty_drafts_subtitle">Projects saved as drafts appear here for quick recovery and editing.</string>
+    <string name="action_create_first_project">Create First Project</string>
+
+    <!-- Project Actions -->
+    <string name="project_action_open">Open Studio</string>
+    <string name="project_action_rename">Rename</string>
+    <string name="project_action_duplicate">Duplicate</string>
+    <string name="project_action_move_to_drafts">Move to Drafts</string>
+    <string name="project_action_mark_active">Mark Active</string>
+    <string name="project_action_delete">Delete</string>
+
+    <!-- Create / Rename / Delete Modals -->
+    <string name="create_project_title">Create New Project</string>
+    <string name="project_name_label">Project Title</string>
+    <string name="project_name_placeholder">Untitled Sequence</string>
+    <string name="project_type_label">Workspace Mode</string>
+    <string name="aspect_ratio_label">Canvas Aspect Ratio</string>
+    <string name="frame_rate_label">Target Frame Rate</string>
+    <string name="save_as_draft_label">Save initially as Draft</string>
+    <string name="action_create_open">Create &amp; Open</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="rename_project_title">Rename Project</string>
+    <string name="delete_project_title">Delete Project?</string>
+    <string name="delete_project_message">This permanently removes \"%1$s\" and its local project metadata.</string>
+    <string name="action_confirm_delete">Delete</string>
+
+    <!-- Export History -->
+    <string name="exports_screen_title">Export History</string>
+    <string name="exports_screen_subtitle">Rendered videos &amp; device-verified codec history</string>
+    <string name="empty_exports_title">No exports yet</string>
+    <string name="empty_exports_subtitle">Finished MP4 renders from the export pipeline will be logged here with resolution, bitrate, and quick share controls.</string>
+    <string name="device_export_capability_title">Device Hardware Encoder</string>
+    <string name="device_export_capability_subtitle">Verified via Android MediaCodecList</string>
+
+    <!-- Settings -->
+    <string name="settings_screen_title">Studio Settings</string>
+    <string name="settings_section_defaults">Project Defaults</string>
+    <string name="settings_section_workflow">Editing &amp; Recovery</string>
+    <string name="settings_section_device">Hardware &amp; Storage</string>
+    <string name="settings_default_ratio">Default Aspect Ratio</string>
+    <string name="settings_default_resolution">Default Export Resolution</string>
+    <string name="settings_default_fps">Default Frame Rate</string>
+    <string name="settings_auto_save">Auto-Save Projects</string>
+    <string name="settings_auto_save_subtitle">Continuously checkpoint project edits for instant recovery</string>
+    <string name="settings_haptics">Timeline Haptic Feedback</string>
+    <string name="settings_haptics_subtitle">Subtle tactile ticks when snapping clips and scrubbing frames</string>
+    <string name="settings_hw_accel">Hardware Video Acceleration</string>
+    <string name="settings_hw_accel_subtitle">Use device GPU &amp; MediaCodec encoders when available</string>
+    <string name="settings_clear_cache">Clear Temporary Cache</string>
+    <string name="settings_cache_cleared">Temporary cache cleared</string>
+    <string name="settings_version_label">NCC Pro Studio Engine</string>
+
+    <!-- Workspace Staging Screen (Phase 1) -->
+    <string name="workspace_back_cd">Back to Studio Home</string>
+    <string name="workspace_draft_badge">DRAFT</string>
+    <string name="workspace_active_badge">ACTIVE</string>
+    <string name="workspace_canvas_preview">Canvas Stage</string>
+    <string name="workspace_phase_ready_title">Project Initialized &amp; Saved</string>
+    <string name="workspace_phase_ready_body">Project metadata, canvas ratio, and frame rate are persisted locally in Room. Media import, Media3 playback, and multi-track timeline tools unlock in Phases 2–9.</string>
+    <string name="workspace_project_specs">Sequence Specifications</string>
+    <string name="workspace_toggle_draft">Toggle Draft State</string>
+    <string name="workspace_duplicate_project">Duplicate Sequence</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_app_logo">NCC Pro Logo</string>
+    <string name="cd_settings">Open Settings</string>
+    <string name="cd_exports">Open Export History</string>
+    <string name="cd_more_options">More project options</string>
+    <string name="cd_clear_search">Clear search</string>
+    <!-- Phase 2: Media Import, Library & Video Preview -->
+    <string name="media_import_videos">Import Videos</string>
+    <string name="media_import_photos">Import Photos</string>
+    <string name="media_import_all">All Media</string>
+    <string name="media_browse_gallery">Gallery Browser</string>
+    <string name="media_library_title">Project Media Library</string>
+    <string name="media_slideshow_title">Photo Slideshow</string>
+    <string name="media_specs_title">Project Specs</string>
+    <string name="media_empty_stage_title">Import Media to Begin</string>
+    <string name="media_empty_stage_subtitle">Add multiple videos or photos from your device to preview in real time with Media3.</string>
+    <string name="media_importing_progress">Importing &amp; indexing media…</string>
+    <string name="media_filter_all">All</string>
+    <string name="media_filter_videos">Videos</string>
+    <string name="media_filter_photos">Photos</string>
+    <string name="media_ken_burns_label">Ken Burns Slow Zoom</string>
+    <string name="media_ken_burns_subtitle">Smooth cinematic pan &amp; scale motion on photo slides</string>
+    <string name="media_crossfade_label">Smooth Crossfade</string>
+    <string name="media_crossfade_subtitle">Soft opacity blend between sequential photos</string>
+    <string name="media_slide_duration_label">Slide Duration (All Photos)</string>
+    <string name="cd_play_pause">Play or pause preview</string>
+    <string name="cd_prev_clip">Previous clip</string>
+    <string name="cd_next_clip">Next clip</string>
+    <string name="cd_toggle_mute">Mute or unmute audio</string>
+    <string name="cd_toggle_loop">Toggle sequence loop</string>
+    <string name="cd_toggle_scale">Toggle Fit or Fill preview scaling</string>
+    <string name="cd_add_media">Import media clips</string>
+    <string name="cd_move_left">Move clip earlier</string>
+    <string name="cd_move_right">Move clip later</string>
+</resources>

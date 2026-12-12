@@ -1,0 +1,1230 @@
+package com.example.ui.workspace
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.core.DeviceCapabilities
+import com.example.core.DeviceExportCapabilities
+import com.example.data.local.MediaClipEntity
+import com.example.data.local.ProjectEntity
+import com.example.data.local.TimelineTrackItemEntity
+import com.example.data.model.AspectRatioPreset
+import com.example.data.model.MediaType
+import com.example.data.model.TrackType
+import com.example.data.model.TransitionType
+import com.example.data.repository.ProjectRepository
+import com.example.media.MediaImportManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+data class SlideshowSettings(
+    val kenBurnsEnabled: Boolean = true,
+    val crossfadeEnabled: Boolean = true,
+    val defaultSlideDurationMs: Long = MediaImportManager.DEFAULT_PHOTO_DURATION_MS,
+)
+
+sealed interface TimelineSelection {
+    data object None : TimelineSelection
+    data class MainClip(val clipId: Long) : TimelineSelection
+    data class TrackItem(val itemId: Long) : TimelineSelection
+}
+
+data class TimelineEditState(
+    val selection: TimelineSelection = TimelineSelection.None,
+    val magneticSnapEnabled: Boolean = true,
+    val zoomDpPerSecond: Float = 56f,
+    val snapGuideMs: Long? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+)
+
+private data class TimelineSnapshot(
+    val clips: List<MediaClipEntity>,
+    val trackItems: List<TimelineTrackItemEntity>,
+)
+
+data class ProjectWorkspaceUiState(
+    val project: ProjectEntity? = null,
+    val clips: List<MediaClipEntity> = emptyList(),
+    val trackItems: List<TimelineTrackItemEntity> = emptyList(),
+    val timeline: TimelineEditState = TimelineEditState(),
+    val capabilities: DeviceExportCapabilities = DeviceCapabilities.queryExportCapabilities(),
+    val slideshowSettings: SlideshowSettings = SlideshowSettings(),
+    val isImporting: Boolean = false,
+    val importFeedback: String? = null,
+    val isLoaded: Boolean = false,
+) {
+    val totalDurationMs: Long
+        get() {
+            val main = clips.sumOf { it.durationMs }
+            val secondary = trackItems.maxOfOrNull { it.endMs } ?: 0L
+            return maxOf(main, secondary)
+        }
+
+    val videoCount: Int
+        get() = clips.count { it.mediaType == MediaType.VIDEO.id }
+
+    val photoCount: Int
+        get() = clips.count { it.mediaType == MediaType.PHOTO.id }
+
+    val selectedMainClip: MediaClipEntity?
+        get() = (timeline.selection as? TimelineSelection.MainClip)?.let { sel ->
+            clips.firstOrNull { it.id == sel.clipId }
+        }
+
+    val selectedTrackItem: TimelineTrackItemEntity?
+        get() = (timeline.selection as? TimelineSelection.TrackItem)?.let { sel ->
+            trackItems.firstOrNull { it.id == sel.itemId }
+        }
+}
+
+class ProjectWorkspaceViewModel(
+    private val appContext: android.content.Context,
+    private val projectId: Long,
+    private val projectRepository: ProjectRepository,
+    private val mediaImportManager: MediaImportManager,
+) : ViewModel() {
+
+    private val capabilities = DeviceCapabilities.queryExportCapabilities()
+    private val slideshowSettingsFlow = MutableStateFlow(SlideshowSettings())
+    private val timelineEditFlow = MutableStateFlow(TimelineEditState())
+    private val isImportingFlow = MutableStateFlow(false)
+    private val importFeedbackFlow = MutableStateFlow<String?>(null)
+
+    private val undoStack = ArrayDeque<TimelineSnapshot>()
+    private val redoStack = ArrayDeque<TimelineSnapshot>()
+    private val maxHistorySize = 30
+
+    private val coreDataFlow = combine(
+        projectRepository.observeProject(projectId),
+        projectRepository.observeClips(projectId),
+        projectRepository.observeTrackItems(projectId),
+    ) { project, clips, trackItems ->
+        Triple(project, clips, trackItems)
+    }
+
+    private val uiOverlayFlow = combine(
+        timelineEditFlow,
+        slideshowSettingsFlow,
+        isImportingFlow,
+        importFeedbackFlow,
+    ) { timeline, slideshow, importing, feedback ->
+        Quad(timeline, slideshow, importing, feedback)
+    }
+
+    val uiState: StateFlow<ProjectWorkspaceUiState> = combine(
+        coreDataFlow,
+        uiOverlayFlow,
+    ) { (project, clips, trackItems), (timeline, slideshow, importing, feedback) ->
+        ProjectWorkspaceUiState(
+            project = project,
+            clips = clips,
+            trackItems = trackItems,
+            timeline = timeline,
+            capabilities = capabilities,
+            slideshowSettings = slideshow,
+            isImporting = importing,
+            importFeedback = feedback,
+            isLoaded = true,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = ProjectWorkspaceUiState(capabilities = capabilities),
+    )
+
+    // --- Selection, Zoom & Magnetic Snap ---
+
+    fun selectMainClip(clipId: Long) {
+        val current = timelineEditFlow.value.selection
+        val next = if (current is TimelineSelection.MainClip && current.clipId == clipId) {
+            TimelineSelection.None
+        } else {
+            TimelineSelection.MainClip(clipId)
+        }
+        timelineEditFlow.value = timelineEditFlow.value.copy(selection = next)
+    }
+
+    fun selectTrackItem(itemId: Long) {
+        val current = timelineEditFlow.value.selection
+        val next = if (current is TimelineSelection.TrackItem && current.itemId == itemId) {
+            TimelineSelection.None
+        } else {
+            TimelineSelection.TrackItem(itemId)
+        }
+        timelineEditFlow.value = timelineEditFlow.value.copy(selection = next)
+    }
+
+    fun clearSelection() {
+        timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.None)
+    }
+
+    fun toggleMagneticSnap() {
+        val next = !timelineEditFlow.value.magneticSnapEnabled
+        timelineEditFlow.value = timelineEditFlow.value.copy(magneticSnapEnabled = next)
+        importFeedbackFlow.value = if (next) "Magnetic Snap enabled" else "Magnetic Snap disabled"
+    }
+
+    fun zoomIn() {
+        val next = (timelineEditFlow.value.zoomDpPerSecond * 1.28f).coerceIn(24f, 180f)
+        timelineEditFlow.value = timelineEditFlow.value.copy(zoomDpPerSecond = next)
+    }
+
+    fun zoomOut() {
+        val next = (timelineEditFlow.value.zoomDpPerSecond / 1.28f).coerceIn(24f, 180f)
+        timelineEditFlow.value = timelineEditFlow.value.copy(zoomDpPerSecond = next)
+    }
+
+    fun scaleZoom(zoomFactor: Float) {
+        val next = (timelineEditFlow.value.zoomDpPerSecond * zoomFactor).coerceIn(24f, 180f)
+        timelineEditFlow.value = timelineEditFlow.value.copy(zoomDpPerSecond = next)
+    }
+
+    // --- Undo / Redo ---
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        viewModelScope.launch {
+            val currentSnapshot = TimelineSnapshot(
+                clips = projectRepository.getClipsSnapshot(projectId),
+                trackItems = projectRepository.getTrackItemsSnapshot(projectId),
+            )
+            redoStack.addLast(currentSnapshot)
+            val previous = undoStack.removeLast()
+            projectRepository.restoreTimelineSnapshot(projectId, previous.clips, previous.trackItems)
+            syncHistoryFlags()
+            importFeedbackFlow.value = "Undone"
+        }
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        viewModelScope.launch {
+            val currentSnapshot = TimelineSnapshot(
+                clips = projectRepository.getClipsSnapshot(projectId),
+                trackItems = projectRepository.getTrackItemsSnapshot(projectId),
+            )
+            undoStack.addLast(currentSnapshot)
+            val next = redoStack.removeLast()
+            projectRepository.restoreTimelineSnapshot(projectId, next.clips, next.trackItems)
+            syncHistoryFlags()
+            importFeedbackFlow.value = "Redone"
+        }
+    }
+
+    private suspend fun checkpointForUndo() {
+        val snapshot = TimelineSnapshot(
+            clips = projectRepository.getClipsSnapshot(projectId),
+            trackItems = projectRepository.getTrackItemsSnapshot(projectId),
+        )
+        undoStack.addLast(snapshot)
+        while (undoStack.size > maxHistorySize) {
+            undoStack.removeFirst()
+        }
+        redoStack.clear()
+        syncHistoryFlags()
+    }
+
+    private fun syncHistoryFlags() {
+        timelineEditFlow.value = timelineEditFlow.value.copy(
+            canUndo = undoStack.isNotEmpty(),
+            canRedo = redoStack.isNotEmpty(),
+        )
+    }
+
+    // --- Media Import ---
+
+    fun importMediaUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            importFeedbackFlow.value = null
+            checkpointForUndo()
+            val slideDuration = slideshowSettingsFlow.value.defaultSlideDurationMs
+            val imported = mediaImportManager.importUris(
+                projectId = projectId,
+                uris = uris,
+                defaultPhotoDurationMs = slideDuration,
+            )
+            if (imported.isNotEmpty()) {
+                projectRepository.addImportedClips(projectId, imported)
+                importFeedbackFlow.value = "Imported ${imported.size} clip${if (imported.size == 1) "" else "s"}"
+            } else {
+                importFeedbackFlow.value = "Could not read selected media"
+            }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun importOverlayMedia(uri: Uri, startMs: Long) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            checkpointForUndo()
+            val imported = mediaImportManager.importUris(projectId, listOf(uri), 4_000L).firstOrNull()
+            if (imported != null) {
+                val id = projectRepository.addTrackItem(
+                    projectId = projectId,
+                    trackType = TrackType.OVERLAY,
+                    label = imported.displayName,
+                    content = imported.uri,
+                    startMs = startMs,
+                    durationMs = imported.durationMs.coerceIn(1_500L, 12_000L),
+                )
+                timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+                importFeedbackFlow.value = "Added Overlay layer"
+            }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun importAudioMedia(uri: Uri, startMs: Long) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            checkpointForUndo()
+            val imported = mediaImportManager.importAudioUri(projectId, uri)
+            if (imported != null) {
+                val id = projectRepository.addAudioTrackItem(
+                    projectId = projectId,
+                    label = imported.displayName,
+                    uri = imported.uri,
+                    startMs = startMs,
+                    durationMs = imported.durationMs,
+                    waveformPeaks = com.example.media.audio.AudioWaveformExtractor.serializePeaks(imported.waveformPeaks),
+                    audioCategory = "music",
+                )
+                timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+                importFeedbackFlow.value = "Added Music · ${imported.displayName}"
+            } else {
+                importFeedbackFlow.value = "Could not import selected audio file"
+            }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun addRecordedVoiceClip(
+        recorded: com.example.media.audio.RecordedVoiceClip,
+        startMs: Long,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val id = projectRepository.addAudioTrackItem(
+                projectId = projectId,
+                label = recorded.displayName,
+                uri = recorded.uri,
+                startMs = startMs,
+                durationMs = recorded.durationMs,
+                waveformPeaks = com.example.media.audio.AudioWaveformExtractor.serializePeaks(recorded.waveformPeaks),
+                audioCategory = "voice",
+            )
+            timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+            importFeedbackFlow.value = "Voiceover added (${recorded.durationMs / 1000L}.${(recorded.durationMs % 1000L) / 100L}s)"
+        }
+    }
+
+    fun addSoundEffect(
+        sfx: com.example.media.audio.StudioSoundEffect,
+        startMs: Long,
+    ) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            checkpointForUndo()
+            val asset = mediaImportManager.synthesizeSoundEffect(projectId, sfx)
+            val id = projectRepository.addAudioTrackItem(
+                projectId = projectId,
+                label = asset.displayName,
+                uri = asset.uri,
+                startMs = startMs,
+                durationMs = asset.durationMs,
+                waveformPeaks = com.example.media.audio.AudioWaveformExtractor.serializePeaks(asset.waveformPeaks),
+                audioCategory = "sfx",
+            )
+            timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+            importFeedbackFlow.value = "Added SFX · ${sfx.name}"
+            isImportingFlow.value = false
+        }
+    }
+
+    fun extractAudioFromVideoClip(clipId: Long, muteSourceVideo: Boolean = true) {
+        viewModelScope.launch {
+            val clips = projectRepository.getClipsSnapshot(projectId)
+            val targetIdx = clips.indexOfFirst { it.id == clipId }
+            val clip = clips.getOrNull(targetIdx) ?: return@launch
+            if (clip.mediaType != MediaType.VIDEO.id) {
+                importFeedbackFlow.value = "Select a video clip to extract audio"
+                return@launch
+            }
+            val clipStartMs = clips.take(targetIdx).sumOf { it.durationMs }
+            isImportingFlow.value = true
+            val extracted = mediaImportManager.extractAudioFromVideoClip(
+                projectId = projectId,
+                videoUriString = clip.uri,
+                baseDisplayName = clip.displayName,
+                trimStartMs = clip.trimStartMs,
+                trimEndMs = clip.effectiveTrimEndMs,
+            )
+            if (extracted != null) {
+                checkpointForUndo()
+                if (muteSourceVideo) {
+                    projectRepository.updateVideoClipAudioSettings(
+                        projectId = projectId,
+                        clipId = clip.id,
+                        volume = clip.volume,
+                        isMuted = true,
+                        fadeInMs = clip.fadeInMs,
+                        fadeOutMs = clip.fadeOutMs,
+                    )
+                }
+                val id = projectRepository.addAudioTrackItem(
+                    projectId = projectId,
+                    label = extracted.displayName,
+                    uri = extracted.uri,
+                    startMs = clipStartMs,
+                    durationMs = extracted.durationMs,
+                    waveformPeaks = com.example.media.audio.AudioWaveformExtractor.serializePeaks(extracted.waveformPeaks),
+                    audioCategory = "extracted",
+                )
+                timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+                importFeedbackFlow.value = if (muteSourceVideo) {
+                    "Extracted audio to AUD track & muted source clip"
+                } else {
+                    "Extracted audio to AUD track"
+                }
+            } else {
+                importFeedbackFlow.value = "Selected video clip has no audio track"
+            }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun updateAudioTrackSettings(
+        itemId: Long,
+        volume: Float,
+        isMuted: Boolean,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        noiseReductionLevel: Float,
+    ) {
+        viewModelScope.launch {
+            val existing = projectRepository.getTrackItemsSnapshot(projectId)
+                .firstOrNull { it.id == itemId } ?: return@launch
+            checkpointForUndo()
+
+            val nrChanged = abs(existing.noiseReductionLevel - noiseReductionLevel) > 0.03f
+            var nextUri: String? = null
+            var nextWaveform: String? = null
+
+            if (nrChanged) {
+                val baseUri = existing.originalContent.ifBlank { existing.content }
+                if (noiseReductionLevel <= 0.02f) {
+                    nextUri = baseUri
+                    val peaks = mediaImportManager.extractWaveformPeaks(baseUri)
+                    nextWaveform = com.example.media.audio.AudioWaveformExtractor.serializePeaks(peaks)
+                } else {
+                    isImportingFlow.value = true
+                    val nrResult = mediaImportManager.applyNoiseReductionToAudio(
+                        projectId = projectId,
+                        sourceUriString = baseUri,
+                        strength = noiseReductionLevel,
+                    )
+                    if (nrResult != null) {
+                        nextUri = nrResult.processedUri
+                        nextWaveform = com.example.media.audio.AudioWaveformExtractor.serializePeaks(nrResult.waveformPeaks)
+                    }
+                    isImportingFlow.value = false
+                }
+            }
+
+            projectRepository.updateAudioTrackSettings(
+                projectId = projectId,
+                itemId = itemId,
+                volume = volume,
+                isMuted = isMuted,
+                fadeInMs = fadeInMs,
+                fadeOutMs = fadeOutMs,
+                noiseReductionLevel = noiseReductionLevel,
+                newContentUri = nextUri,
+                newWaveformPeaks = nextWaveform,
+            )
+            importFeedbackFlow.value = when {
+                isMuted -> "Audio clip muted"
+                nrChanged && noiseReductionLevel > 0.02f -> "Audio updated · Noise Reduction ${(noiseReductionLevel * 100).toInt()}%"
+                else -> "Audio mix updated (${(volume * 100).toInt()}%)"
+            }
+        }
+    }
+
+    fun updateVideoClipAudioSettings(
+        clipId: Long,
+        volume: Float,
+        isMuted: Boolean,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateVideoClipAudioSettings(
+                projectId = projectId,
+                clipId = clipId,
+                volume = volume,
+                isMuted = isMuted,
+                fadeInMs = fadeInMs,
+                fadeOutMs = fadeOutMs,
+            )
+            importFeedbackFlow.value = if (isMuted) {
+                "Video clip audio muted"
+            } else {
+                "Video audio updated (${(volume * 100).toInt()}%)"
+            }
+        }
+    }
+
+    // --- Timeline Editing Operations (Split, Trim, Crop, Transitions, Drag, Duplicate, Delete) ---
+
+    fun splitAtPlayhead(playheadMs: Long) {
+        viewModelScope.launch {
+            val selection = timelineEditFlow.value.selection
+            if (selection is TimelineSelection.TrackItem) {
+                checkpointForUndo()
+                val ok = projectRepository.splitTrackItemAt(projectId, selection.itemId, playheadMs)
+                importFeedbackFlow.value = if (ok) "Layer split at playhead" else "Move playhead inside selected layer to split"
+                return@launch
+            }
+
+            val clips = projectRepository.getClipsSnapshot(projectId)
+            if (clips.isEmpty()) return@launch
+            var cursor = 0L
+            var targetClip: MediaClipEntity? = null
+            var offsetInClip = 0L
+            for (clip in clips) {
+                val end = cursor + clip.durationMs
+                if (playheadMs in cursor..end) {
+                    targetClip = clip
+                    offsetInClip = playheadMs - cursor
+                    break
+                }
+                cursor = end
+            }
+            val clipToSplit = targetClip ?: return@launch
+            checkpointForUndo()
+            val ok = projectRepository.splitClipAtOffset(projectId, clipToSplit.id, offsetInClip)
+            importFeedbackFlow.value = if (ok) "Clip split at playhead" else "Move playhead at least 0.3s away from clip edge"
+        }
+    }
+
+    fun trimMainClip(clipId: Long, newTrimStartMs: Long, newTrimEndMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.trimClip(projectId, clipId, newTrimStartMs, newTrimEndMs)
+        }
+    }
+
+    fun cropMainClip(clipId: Long, left: Float, top: Float, right: Float, bottom: Float) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipCrop(projectId, clipId, left, top, right, bottom)
+            importFeedbackFlow.value = "Crop updated"
+        }
+    }
+
+    fun setClipTransition(clipId: Long, transitionType: TransitionType, durationMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipTransition(projectId, clipId, transitionType, durationMs)
+            importFeedbackFlow.value = "Transition: ${transitionType.label}"
+        }
+    }
+
+    fun applyTransitionToAllCuts(transitionType: TransitionType, durationMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val cuts = projectRepository.applyTransitionToAllCuts(projectId, transitionType, durationMs)
+            importFeedbackFlow.value = if (cuts > 0) {
+                "Applied ${transitionType.label} to $cuts cut${if (cuts == 1) "" else "s"}"
+            } else {
+                "Add at least 2 clips to apply transitions"
+            }
+        }
+    }
+
+    fun updateClipFilter(clipId: Long, filterId: String, intensity: Float) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipFilter(projectId, clipId, filterId, intensity)
+            val preset = com.example.data.model.StudioEffectsCatalog.filterById(filterId)
+            importFeedbackFlow.value = if (preset.id == "none") "Filter cleared" else "Filter: ${preset.name}"
+        }
+    }
+
+    fun applyFilterToAllClips(filterId: String, intensity: Float) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val count = projectRepository.applyFilterToAllClips(projectId, filterId, intensity)
+            val preset = com.example.data.model.StudioEffectsCatalog.filterById(filterId)
+            importFeedbackFlow.value = "Applied ${preset.name} to $count clip${if (count == 1) "" else "s"}"
+        }
+    }
+
+    fun updateClipEffect(clipId: Long, effectId: String, intensity: Float) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipEffect(projectId, clipId, effectId, intensity)
+            val preset = com.example.data.model.StudioEffectsCatalog.effectById(effectId)
+            importFeedbackFlow.value = if (preset.id == "none") "Effect cleared" else "Effect: ${preset.name}"
+        }
+    }
+
+    fun applyEffectToAllClips(effectId: String, intensity: Float) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val count = projectRepository.applyEffectToAllClips(projectId, effectId, intensity)
+            val preset = com.example.data.model.StudioEffectsCatalog.effectById(effectId)
+            importFeedbackFlow.value = "Applied ${preset.name} to $count clip${if (count == 1) "" else "s"}"
+        }
+    }
+
+    fun updateClipAdjustments(
+        clipId: Long,
+        adjustments: com.example.data.model.VideoAdjustments,
+        feedback: String? = null,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipAdjustments(projectId, clipId, adjustments)
+            if (feedback != null) {
+                importFeedbackFlow.value = feedback
+            }
+        }
+    }
+
+    fun rotateClip90(clipId: Long) {
+        val clip = uiState.value.clips.firstOrNull { it.id == clipId } ?: return
+        val current = com.example.data.model.VideoAdjustments.fromClip(clip)
+        val nextAngle = ((current.rotationDegrees + 90f) % 360f)
+        updateClipAdjustments(clipId, current.copy(rotationDegrees = nextAngle), "Rotated ${nextAngle.toInt()}°")
+    }
+
+    fun toggleFlipHorizontal(clipId: Long) {
+        val clip = uiState.value.clips.firstOrNull { it.id == clipId } ?: return
+        val current = com.example.data.model.VideoAdjustments.fromClip(clip)
+        val next = !current.flipHorizontal
+        updateClipAdjustments(clipId, current.copy(flipHorizontal = next), if (next) "Flipped horizontally" else "Horizontal flip reset")
+    }
+
+    fun toggleFlipVertical(clipId: Long) {
+        val clip = uiState.value.clips.firstOrNull { it.id == clipId } ?: return
+        val current = com.example.data.model.VideoAdjustments.fromClip(clip)
+        val next = !current.flipVertical
+        updateClipAdjustments(clipId, current.copy(flipVertical = next), if (next) "Flipped vertically" else "Vertical flip reset")
+    }
+
+    fun toggleReverseClip(clipId: Long) {
+        val clip = uiState.value.clips.firstOrNull { it.id == clipId } ?: return
+        if (clip.mediaType != MediaType.VIDEO.id) {
+            importFeedbackFlow.value = "Reverse applies to video clips"
+            return
+        }
+        val current = com.example.data.model.VideoAdjustments.fromClip(clip)
+        val next = !current.isReversed
+        updateClipAdjustments(clipId, current.copy(isReversed = next), if (next) "Reverse Video enabled" else "Reverse Video disabled")
+    }
+
+    fun createFreezeFrameAtPlayhead(playheadMs: Long) {
+        viewModelScope.launch {
+            val clips = projectRepository.getClipsSnapshot(projectId)
+            if (clips.isEmpty()) return@launch
+            var cursor = 0L
+            var targetClip: MediaClipEntity? = null
+            var offsetInClip = 0L
+            for (clip in clips) {
+                val end = cursor + clip.durationMs
+                if (playheadMs in cursor..end) {
+                    targetClip = clip
+                    offsetInClip = playheadMs - cursor
+                    break
+                }
+                cursor = end
+            }
+            val clip = targetClip ?: clips.first()
+            if (clip.mediaType != MediaType.VIDEO.id) {
+                importFeedbackFlow.value = "Move playhead onto a video clip to capture Freeze Frame"
+                return@launch
+            }
+            isImportingFlow.value = true
+            val speed = clip.speed.coerceIn(0.25f, 4.0f)
+            val sourceMs = if (clip.isReversed) {
+                (clip.effectiveTrimEndMs - (offsetInClip * speed).toLong()).coerceIn(clip.trimStartMs, clip.effectiveTrimEndMs)
+            } else {
+                (clip.trimStartMs + (offsetInClip * speed).toLong()).coerceIn(clip.trimStartMs, clip.effectiveTrimEndMs)
+            }
+            val extracted = mediaImportManager.extractFreezeFrame(
+                projectId = projectId,
+                sourceUriString = clip.uri,
+                sourceTimeMs = sourceMs,
+                baseDisplayName = clip.displayName,
+                freezeDurationMs = slideshowSettingsFlow.value.defaultSlideDurationMs,
+            )
+            if (extracted != null) {
+                checkpointForUndo()
+                val newId = projectRepository.insertFreezeFrame(projectId, clip.id, offsetInClip, extracted)
+                if (newId != null) {
+                    timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.MainClip(newId))
+                }
+                importFeedbackFlow.value = "Freeze Frame captured (${extracted.durationMs / 1000L}s)"
+            } else {
+                importFeedbackFlow.value = "Could not extract video frame at playhead"
+            }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun addTextTrackItem(text: String, startMs: Long) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        addStyledTextTrackItem(
+            style = com.example.data.model.TextStyleConfig(text = clean),
+            startMs = startMs,
+            durationMs = 3_000L,
+        )
+    }
+
+    fun addStyledTextTrackItem(
+        style: com.example.data.model.TextStyleConfig,
+        startMs: Long,
+        durationMs: Long = 3_000L,
+    ) {
+        if (style.text.trim().isEmpty()) return
+        viewModelScope.launch {
+            checkpointForUndo()
+            val id = projectRepository.addStyledTextTrackItem(
+                projectId = projectId,
+                style = style,
+                startMs = startMs,
+                durationMs = durationMs,
+            )
+            timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+            importFeedbackFlow.value = if (style.isSubtitle) "Subtitle added" else "Styled Text added"
+        }
+    }
+
+    fun updateTextTrackItemStyle(
+        itemId: Long,
+        style: com.example.data.model.TextStyleConfig,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateTextTrackItemStyle(projectId, itemId, style)
+            importFeedbackFlow.value = "Text style updated"
+        }
+    }
+
+    fun addStickerTrackItem(
+        stickerLabel: String,
+        stickerGlyph: String,
+        startMs: Long,
+        accentArgb: Long = 0xFFF5C542L,
+        animationType: String = com.example.data.model.TextAnimationType.POP_BOUNCE.id,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val id = projectRepository.addStyledStickerTrackItem(
+                projectId = projectId,
+                label = stickerLabel,
+                glyph = stickerGlyph,
+                accentArgb = accentArgb,
+                startMs = startMs,
+                durationMs = 2_500L,
+                animationType = animationType,
+            )
+            timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+            importFeedbackFlow.value = "Added Sticker · $stickerLabel"
+        }
+    }
+
+    fun updateStickerTrackItem(
+        itemId: Long,
+        scale: Float,
+        rotationDegrees: Float,
+        posX: Float,
+        posY: Float,
+        animationType: String,
+        accentArgb: Long,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateStickerTrackItem(
+                projectId = projectId,
+                itemId = itemId,
+                scale = scale,
+                rotationDegrees = rotationDegrees,
+                posX = posX,
+                posY = posY,
+                animationType = animationType,
+                accentArgb = accentArgb,
+            )
+            importFeedbackFlow.value = "Sticker updated"
+        }
+    }
+
+    fun addCaptionCues(
+        cues: List<com.example.media.captions.TimedCaptionCue>,
+        preset: com.example.data.model.SubtitleStylePreset,
+        sourceLabel: String = "Auto Captions",
+    ) {
+        if (cues.isEmpty()) return
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.addSubtitleCues(projectId, cues, preset)
+            importFeedbackFlow.value = "$sourceLabel: added ${cues.size} timed caption${if (cues.size == 1) "" else "s"}"
+        }
+    }
+
+    fun applySubtitlePresetToAll(preset: com.example.data.model.SubtitleStylePreset) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val count = projectRepository.applySubtitlePresetToAll(projectId, preset)
+            importFeedbackFlow.value = if (count > 0) {
+                "Applied '${preset.name}' to $count subtitle${if (count == 1) "" else "s"}"
+            } else {
+                "Add subtitles first to apply a global caption style"
+            }
+        }
+    }
+
+    fun importSubtitlesFromUri(
+        uri: Uri,
+        preset: com.example.data.model.SubtitleStylePreset,
+    ) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            val cues = mediaImportManager.importSubtitleFile(uri)
+            if (cues.isNotEmpty()) {
+                checkpointForUndo()
+                projectRepository.addSubtitleCues(projectId, cues, preset)
+                importFeedbackFlow.value = "Imported ${cues.size} subtitles from file"
+            } else {
+                importFeedbackFlow.value = "No valid SRT/VTT subtitle cues found"
+            }
+            isImportingFlow.value = false
+        }
+    }
+
+    fun exportSubtitlesToSrt() {
+        viewModelScope.launch {
+            val subs = projectRepository.getTrackItemsSnapshot(projectId)
+                .filter { it.trackType == TrackType.TEXT.id && it.isSubtitle }
+                .sortedBy { it.startMs }
+            if (subs.isEmpty()) {
+                importFeedbackFlow.value = "No subtitle cues to export"
+                return@launch
+            }
+            val cues = subs.map {
+                com.example.media.captions.TimedCaptionCue(
+                    text = it.content,
+                    startMs = it.startMs,
+                    durationMs = it.durationMs,
+                )
+            }
+            val title = uiState.value.project?.title ?: "NCC_Pro"
+            val file = mediaImportManager.exportSubtitleFile(projectId, title, cues)
+            importFeedbackFlow.value = if (file != null) {
+                "Exported ${file.name} (${cues.size} cues)"
+            } else {
+                "Failed to write SRT file"
+            }
+        }
+    }
+
+    fun removeTrackItemById(itemId: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.removeTrackItem(projectId, itemId)
+            if ((timelineEditFlow.value.selection as? TimelineSelection.TrackItem)?.itemId == itemId) {
+                clearSelection()
+            }
+            importFeedbackFlow.value = "Caption removed"
+        }
+    }
+
+    fun moveTrackItemWithSnap(itemId: Long, rawStartMs: Long, durationMs: Long, playheadMs: Long) {
+        viewModelScope.launch {
+            val magnetic = timelineEditFlow.value.magneticSnapEnabled
+            var snappedStart = rawStartMs.coerceAtLeast(0L)
+            var snapPointHit: Long? = null
+
+            if (magnetic) {
+                val snapTargets = buildList {
+                    add(0L)
+                    add(playheadMs)
+                    var cursor = 0L
+                    uiState.value.clips.forEach { clip ->
+                        add(cursor)
+                        cursor += clip.durationMs
+                        add(cursor)
+                    }
+                }
+                val thresholdMs = 180L
+                val nearest = snapTargets.minByOrNull { abs(it - snappedStart) }
+                if (nearest != null && abs(nearest - snappedStart) <= thresholdMs) {
+                    snappedStart = nearest
+                    snapPointHit = nearest
+                }
+            }
+
+            checkpointForUndo()
+            projectRepository.updateTrackItemTiming(projectId, itemId, snappedStart, durationMs)
+            if (snapPointHit != null) {
+                timelineEditFlow.value = timelineEditFlow.value.copy(snapGuideMs = snapPointHit)
+                delay(450L)
+                timelineEditFlow.value = timelineEditFlow.value.copy(snapGuideMs = null)
+            }
+        }
+    }
+
+    fun trimTrackItem(itemId: Long, newStartMs: Long, newDurationMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateTrackItemTiming(projectId, itemId, newStartMs, newDurationMs)
+        }
+    }
+
+    fun duplicateSelected() {
+        viewModelScope.launch {
+            when (val sel = timelineEditFlow.value.selection) {
+                is TimelineSelection.MainClip -> {
+                    checkpointForUndo()
+                    projectRepository.duplicateClip(projectId, sel.clipId)
+                    importFeedbackFlow.value = "Duplicated clip"
+                }
+                is TimelineSelection.TrackItem -> {
+                    checkpointForUndo()
+                    projectRepository.duplicateTrackItem(projectId, sel.itemId)
+                    importFeedbackFlow.value = "Duplicated layer"
+                }
+                TimelineSelection.None -> {
+                    importFeedbackFlow.value = "Tap a clip or track item to duplicate"
+                }
+            }
+        }
+    }
+
+    fun deleteSelected() {
+        viewModelScope.launch {
+            when (val sel = timelineEditFlow.value.selection) {
+                is TimelineSelection.MainClip -> {
+                    checkpointForUndo()
+                    projectRepository.removeClip(projectId, sel.clipId)
+                    clearSelection()
+                    importFeedbackFlow.value = if (timelineEditFlow.value.magneticSnapEnabled) {
+                        "Clip deleted · Magnetic ripple closed gap"
+                    } else {
+                        "Clip deleted"
+                    }
+                }
+                is TimelineSelection.TrackItem -> {
+                    checkpointForUndo()
+                    projectRepository.removeTrackItem(projectId, sel.itemId)
+                    clearSelection()
+                    importFeedbackFlow.value = "Layer deleted"
+                }
+                TimelineSelection.None -> {
+                    importFeedbackFlow.value = "Tap a clip or track item to delete"
+                }
+            }
+        }
+    }
+
+    fun removeClip(clipId: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.removeClip(projectId, clipId)
+        }
+    }
+
+    fun duplicateClip(clipId: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.duplicateClip(projectId, clipId)
+        }
+    }
+
+    fun moveClip(fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.moveClip(projectId, fromIndex, toIndex)
+        }
+    }
+
+    fun updatePhotoClipDuration(clipId: Long, durationMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipDuration(projectId, clipId, durationMs)
+        }
+    }
+
+    fun setKenBurnsEnabled(enabled: Boolean) {
+        slideshowSettingsFlow.value = slideshowSettingsFlow.value.copy(kenBurnsEnabled = enabled)
+    }
+
+    fun setCrossfadeEnabled(enabled: Boolean) {
+        slideshowSettingsFlow.value = slideshowSettingsFlow.value.copy(crossfadeEnabled = enabled)
+    }
+
+    fun applyDefaultSlideDuration(durationMs: Long) {
+        slideshowSettingsFlow.value = slideshowSettingsFlow.value.copy(defaultSlideDurationMs = durationMs)
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.applyPhotoSlideshowDuration(projectId, durationMs)
+        }
+    }
+
+    fun consumeFeedback() {
+        importFeedbackFlow.value = null
+    }
+
+    fun renameProject(newTitle: String) {
+        viewModelScope.launch { projectRepository.renameProject(projectId, newTitle) }
+    }
+
+    fun updateSpecs(aspectRatio: AspectRatioPreset, fps: Int, resolution: String) {
+        viewModelScope.launch { projectRepository.updateProjectSpecs(projectId, aspectRatio, fps, resolution) }
+    }
+
+    fun toggleDraft() {
+        val current = uiState.value.project ?: return
+        viewModelScope.launch { projectRepository.setDraftStatus(projectId, !current.isDraft) }
+    }
+
+    fun duplicateProject(onDuplicated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val copyId = projectRepository.duplicateProject(projectId)
+            if (copyId != null) onDuplicated(copyId)
+        }
+    }
+
+    // --- Phase 8 AI Tools Timeline Commits (Undo-Checkpointed) ---
+
+    fun applyAiBitmapResult(
+        bitmap: android.graphics.Bitmap,
+        label: String,
+        replaceClipId: Long?,
+        asOverlay: Boolean,
+        playheadMs: Long,
+    ) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                val asset = com.example.ai.AiMediaBridge.saveBitmapToProjectMedia(
+                    context = appContext,
+                    projectId = projectId,
+                    bitmap = bitmap,
+                    prefix = "ai_edit",
+                    displayLabel = label,
+                    durationMs = slideshowSettingsFlow.value.defaultSlideDurationMs,
+                )
+                checkpointForUndo()
+                when {
+                    asOverlay -> {
+                        val id = projectRepository.addTrackItem(
+                            projectId = projectId,
+                            trackType = TrackType.OVERLAY,
+                            label = label,
+                            content = asset.uri,
+                            startMs = playheadMs,
+                            durationMs = 3_500L,
+                        )
+                        timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+                        importFeedbackFlow.value = "Added AI image to Overlay track"
+                    }
+                    replaceClipId != null -> {
+                        projectRepository.replaceClipMedia(projectId, replaceClipId, asset)
+                        importFeedbackFlow.value = "Replaced clip with AI result"
+                    }
+                    else -> {
+                        projectRepository.addImportedClips(projectId, listOf(asset))
+                        importFeedbackFlow.value = "Added '$label' to V1 track"
+                    }
+                }
+            } finally {
+                isImportingFlow.value = false
+            }
+        }
+    }
+
+    fun applyAiColorEnhancement(
+        clipId: Long?,
+        plan: com.example.ai.AiColorEnhancementPlan,
+        applyAll: Boolean,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            if (applyAll) {
+                val clips = projectRepository.getClipsSnapshot(projectId)
+                clips.forEach { c ->
+                    val merged = plan.adjustments.copy(
+                        opacity = c.opacity,
+                        rotationDegrees = c.editRotationDegrees,
+                        flipHorizontal = c.flipHorizontal,
+                        flipVertical = c.flipVertical,
+                        speed = c.speed,
+                        isReversed = c.isReversed,
+                    )
+                    projectRepository.updateClipAdjustments(projectId, c.id, merged)
+                }
+                if (plan.recommendedFilterId != "none") {
+                    projectRepository.applyFilterToAllClips(
+                        projectId,
+                        plan.recommendedFilterId,
+                        plan.recommendedFilterIntensity,
+                    )
+                }
+                importFeedbackFlow.value = "AI Enhanced all ${clips.size} clips"
+            } else if (clipId != null) {
+                projectRepository.updateClipAdjustments(projectId, clipId, plan.adjustments)
+                if (plan.recommendedFilterId != "none") {
+                    projectRepository.updateClipFilter(
+                        projectId,
+                        clipId,
+                        plan.recommendedFilterId,
+                        plan.recommendedFilterIntensity,
+                    )
+                }
+                importFeedbackFlow.value = "AI Video Enhancement applied"
+            }
+        }
+    }
+
+    fun applyAiStoryboard(
+        output: com.example.ui.ai.AiStoryboardOutput,
+        includeCaptions: Boolean,
+    ) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                val existingDuration = uiState.value.clips.sumOf { it.durationMs }
+                val pairs = output.scenes.map { item ->
+                    val asset = com.example.ai.AiMediaBridge.saveBitmapToProjectMedia(
+                        context = appContext,
+                        projectId = projectId,
+                        bitmap = item.bitmap,
+                        prefix = "ai_scene_${item.scene.index + 1}",
+                        displayLabel = item.scene.sceneTitle,
+                        durationMs = item.scene.durationMs,
+                    )
+                    asset to item.scene.transitionType
+                }
+                checkpointForUndo()
+                projectRepository.addStoryboardClips(projectId, pairs)
+                if (includeCaptions) {
+                    var cursorMs = existingDuration
+                    val cues = output.scenes.mapNotNull { item ->
+                        val start = cursorMs
+                        cursorMs += item.scene.durationMs
+                        val txt = item.scene.captionText.trim()
+                        if (txt.isBlank()) null
+                        else com.example.media.captions.TimedCaptionCue(
+                            text = txt,
+                            startMs = start + 200L,
+                            durationMs = (item.scene.durationMs - 400L).coerceAtLeast(1_000L),
+                        )
+                    }
+                    if (cues.isNotEmpty()) {
+                        projectRepository.addSubtitleCues(
+                            projectId,
+                            cues,
+                            com.example.data.model.StudioTextPresets.subtitlePresets.first(),
+                        )
+                    }
+                }
+                importFeedbackFlow.value = "Added ${output.scenes.size} AI video scenes to timeline"
+            } finally {
+                isImportingFlow.value = false
+            }
+        }
+    }
+
+    fun applyAiVoiceMaster(
+        output: com.example.ui.ai.AiVoiceMasterOutput,
+        playheadMs: Long,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val peaksSerialized = com.example.media.audio.AudioWaveformExtractor.serializePeaks(
+                output.dspResult.waveformPeaks,
+            )
+            if (output.sourceTrackItemId != null) {
+                projectRepository.updateAudioTrackSettings(
+                    projectId = projectId,
+                    itemId = output.sourceTrackItemId,
+                    volume = output.plan.targetVolume,
+                    isMuted = false,
+                    fadeInMs = output.plan.fadeInMs,
+                    fadeOutMs = output.plan.fadeOutMs,
+                    noiseReductionLevel = output.plan.noiseReductionStrength,
+                    newContentUri = output.dspResult.processedUri,
+                    newWaveformPeaks = peaksSerialized,
+                )
+                importFeedbackFlow.value = "Applied AI Studio Voice Master to '${output.sourceLabel}'"
+            } else {
+                val id = projectRepository.addAudioTrackItem(
+                    projectId = projectId,
+                    label = "${output.sourceLabel} · AI Master",
+                    uri = output.dspResult.processedUri,
+                    startMs = playheadMs,
+                    durationMs = output.durationMs,
+                    waveformPeaks = peaksSerialized,
+                    audioCategory = "voice",
+                )
+                projectRepository.updateAudioTrackSettings(
+                    projectId = projectId,
+                    itemId = id,
+                    volume = output.plan.targetVolume,
+                    isMuted = false,
+                    fadeInMs = output.plan.fadeInMs,
+                    fadeOutMs = output.plan.fadeOutMs,
+                    noiseReductionLevel = output.plan.noiseReductionStrength,
+                )
+                timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+                importFeedbackFlow.value = "Added AI Mastered Voice to AUD track"
+            }
+        }
+    }
+
+    fun applyAiTranslatedSubtitles(
+        result: com.example.ai.AiTranslatedCaptionResult,
+        replaceExisting: Boolean,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val preset = com.example.data.model.StudioTextPresets.subtitlePresets.first()
+            if (replaceExisting) {
+                projectRepository.replaceAllSubtitleCues(projectId, result.cues, preset)
+                importFeedbackFlow.value = "Replaced subtitles with ${result.language.name} (${result.cues.size} cues)"
+            } else {
+                val bilingualPreset = preset.copy(posY = 0.72f)
+                projectRepository.addSubtitleCues(projectId, result.cues, bilingualPreset)
+                importFeedbackFlow.value = "Added ${result.language.name} bilingual subtitles (${result.cues.size} cues)"
+            }
+        }
+    }
+
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    class Factory(
+        private val appContext: android.content.Context,
+        private val projectId: Long,
+        private val projectRepository: ProjectRepository,
+        private val mediaImportManager: MediaImportManager,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return ProjectWorkspaceViewModel(appContext, projectId, projectRepository, mediaImportManager) as T
+        }
+    }
+}

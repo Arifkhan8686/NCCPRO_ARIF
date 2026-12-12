@@ -1,0 +1,6 @@
+{
+  "name": "NCC Pro",
+  "description": "Professional dark-themed Android video editor studio with project management, templates, export history, and modular editing architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

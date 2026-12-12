@@ -1,0 +1,1306 @@
+package com.example.ui.workspace.components
+
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoAwesomeMotion
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Rotate90DegreesCw
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.core.TimeFormatter
+import com.example.data.local.MediaClipEntity
+import com.example.data.local.TimelineTrackItemEntity
+import com.example.data.model.TrackType
+import com.example.data.model.TransitionType
+import com.example.media.PlaybackSnapshot
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricBlueBright
+import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.NavyBorder
+import com.example.ui.theme.NavyBorderSubtle
+import com.example.ui.theme.NavyCard
+import com.example.ui.theme.NavyDeep
+import com.example.ui.theme.NavySurface
+import com.example.ui.theme.NavyVoid
+import com.example.ui.theme.ProGold
+import com.example.ui.theme.ProGoldContainer
+import com.example.ui.theme.StatusCrimson
+import com.example.ui.theme.StatusTeal
+import com.example.ui.theme.StatusViolet
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.workspace.TimelineEditState
+import com.example.ui.workspace.TimelineSelection
+import kotlin.math.roundToInt
+
+private val TRACK_LABEL_WIDTH = 44.dp
+
+@Composable
+fun MultiTrackTimelineSection(
+    clips: List<MediaClipEntity>,
+    trackItems: List<TimelineTrackItemEntity>,
+    playback: PlaybackSnapshot,
+    timelineState: TimelineEditState,
+    onSeek: (Long) -> Unit,
+    onSelectMainClip: (Long) -> Unit,
+    onSelectTrackItem: (Long) -> Unit,
+    onMoveMainClip: (Int, Int) -> Unit,
+    onTrimMainClip: (Long, Long, Long) -> Unit,
+    onMoveTrackItem: (Long, Long, Long) -> Unit,
+    onTrimTrackItem: (Long, Long, Long) -> Unit,
+    onOpenTransitionSheet: (MediaClipEntity) -> Unit,
+    onSplit: () -> Unit,
+    onOpenTrimSheet: () -> Unit,
+    onOpenCropSheet: () -> Unit,
+    onOpenAdjustSheet: () -> Unit,
+    onOpenTransformSheet: () -> Unit,
+    onOpenSpeedSheet: () -> Unit,
+    onToggleReverse: () -> Unit,
+    onCaptureFreezeFrame: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onToggleMagnetic: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onPinchZoom: (Float) -> Unit,
+    onQuickAddMedia: () -> Unit,
+    onAddOverlay: () -> Unit,
+    onAddText: () -> Unit,
+    onAddSticker: () -> Unit,
+    onAddAudio: () -> Unit,
+    onOpenAudioMixSheet: () -> Unit,
+    onOpenVoiceRecorder: () -> Unit,
+    onOpenSoundEffects: () -> Unit,
+    onExtractAudio: () -> Unit,
+    onOpenCaptions: () -> Unit,
+    onEditSelectedLayer: () -> Unit,
+    onOpenFiltersSheet: () -> Unit,
+    onOpenEffectsSheet: () -> Unit,
+    onOpenAiTools: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val dpPerSec = timelineState.zoomDpPerSecond
+    val pxPerSec = with(density) { dpPerSec.dp.toPx() }
+    val pxPerMs = pxPerSec / 1000f
+
+    val totalTimelineMs = maxOf(playback.totalDurationMs, 10_000L) + 4_000L
+    val canvasWidthDp = ((totalTimelineMs / 1000f) * dpPerSec).dp.coerceAtLeast(360.dp)
+    val playheadOffsetDp = ((playback.positionMs / 1000f) * dpPerSec).dp
+
+    val overlays = remember(trackItems) { trackItems.filter { it.trackType == TrackType.OVERLAY.id } }
+    val texts = remember(trackItems) { trackItems.filter { it.trackType == TrackType.TEXT.id } }
+    val stickers = remember(trackItems) { trackItems.filter { it.trackType == TrackType.STICKER.id } }
+    val audios = remember(trackItems) { trackItems.filter { it.trackType == TrackType.AUDIO.id } }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Timeline Utility Bar: Undo/Redo, Magnetic Snap, Zoom Controls
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = NavyCard,
+            border = BorderStroke(1.dp, NavyBorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onUndo,
+                        enabled = timelineState.canUndo,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("timeline_undo_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = "Undo",
+                            tint = if (timelineState.canUndo) TextPrimary else TextMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onRedo,
+                        enabled = timelineState.canRedo,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("timeline_redo_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Redo,
+                            contentDescription = "Redo",
+                            tint = if (timelineState.canRedo) TextPrimary else TextMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Magnetic Snap Pill
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (timelineState.magneticSnapEnabled) ProGoldContainer else NavySurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (timelineState.magneticSnapEnabled) ProGold.copy(alpha = 0.7f) else NavyBorderSubtle,
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleMagnetic)
+                            .testTag("timeline_magnetic_toggle"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = "Magnetic timeline",
+                                tint = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "MAG",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
+                            )
+                        }
+                    }
+                }
+
+                // Zoom Controls
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    IconButton(
+                        onClick = onZoomOut,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("timeline_zoom_out"),
+                    ) {
+                        Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out timeline", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                    }
+                    Text(
+                        text = "${((dpPerSec / 56f) * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricBlueBright,
+                    )
+                    IconButton(
+                        onClick = onZoomIn,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("timeline_zoom_in"),
+                    ) {
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                    }
+                }
+            }
+        }
+
+        // Multi-Track Scrollable Timeline Canvas
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = NavyDeep,
+            border = BorderStroke(1.dp, NavyBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        if (zoom != 1f) {
+                            onPinchZoom(zoom)
+                        }
+                    }
+                }
+                .testTag("multi_track_timeline_surface"),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                // Sticky Left Track Header Column
+                Column(
+                    modifier = Modifier
+                        .width(TRACK_LABEL_WIDTH)
+                        .background(NavySurface)
+                        .padding(bottom = 10.dp),
+                ) {
+                    // Ruler corner spacer
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("TIME", fontSize = 8.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                    }
+                    TrackHeaderCell("V1", ElectricBlueBright, 58.dp)
+                    TrackHeaderCell("OVL", ElectricCyan, 36.dp)
+                    TrackHeaderCell("TXT", ProGold, 36.dp)
+                    TrackHeaderCell("STK", StatusTeal, 36.dp)
+                    TrackHeaderCell("AUD", StatusViolet, 40.dp)
+                }
+
+                // Horizontally Scrollable Ruler + Tracks + Playhead Overlay
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(scrollState)
+                        .padding(bottom = 10.dp),
+                ) {
+                    Column(modifier = Modifier.width(canvasWidthDp)) {
+                        // Interactive Timecode Ruler
+                        TimelineRuler(
+                            totalDurationMs = totalTimelineMs,
+                            dpPerSecond = dpPerSec,
+                            onSeek = onSeek,
+                        )
+
+                        // Track 1: Main Video Track with Clips, Trim Handles & Transition Connectors
+                        MainVideoTrackRow(
+                            clips = clips,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelectClip = onSelectMainClip,
+                            onMoveClip = onMoveMainClip,
+                            onTrimClip = onTrimMainClip,
+                            onTransitionClick = onOpenTransitionSheet,
+                            onQuickAddMedia = onQuickAddMedia,
+                        )
+
+                        // Track 2: Overlay Track
+                        SecondaryTrackRow(
+                            items = overlays,
+                            trackType = TrackType.OVERLAY,
+                            accentColor = ElectricCyan,
+                            rowHeight = 36.dp,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelect = onSelectTrackItem,
+                            onMove = onMoveTrackItem,
+                            onTrim = onTrimTrackItem,
+                            onQuickAdd = onAddOverlay,
+                        )
+
+                        // Track 3: Text Track
+                        SecondaryTrackRow(
+                            items = texts,
+                            trackType = TrackType.TEXT,
+                            accentColor = ProGold,
+                            rowHeight = 36.dp,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelect = onSelectTrackItem,
+                            onMove = onMoveTrackItem,
+                            onTrim = onTrimTrackItem,
+                            onQuickAdd = onAddText,
+                        )
+
+                        // Track 4: Sticker Track
+                        SecondaryTrackRow(
+                            items = stickers,
+                            trackType = TrackType.STICKER,
+                            accentColor = StatusTeal,
+                            rowHeight = 36.dp,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelect = onSelectTrackItem,
+                            onMove = onMoveTrackItem,
+                            onTrim = onTrimTrackItem,
+                            onQuickAdd = onAddSticker,
+                        )
+
+                        // Track 5: Audio Track with Waveform Bars
+                        SecondaryTrackRow(
+                            items = audios,
+                            trackType = TrackType.AUDIO,
+                            accentColor = StatusViolet,
+                            rowHeight = 40.dp,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelect = onSelectTrackItem,
+                            onMove = onMoveTrackItem,
+                            onTrim = onTrimTrackItem,
+                            onQuickAdd = onAddAudio,
+                            showWaveform = true,
+                        )
+                    }
+
+                    // Gold Magnetic Snap Guide Line
+                    timelineState.snapGuideMs?.let { snapMs ->
+                        val snapX = ((snapMs / 1000f) * dpPerSec).dp
+                        Box(
+                            modifier = Modifier
+                                .offset(x = snapX)
+                                .width(2.dp)
+                                .height(234.dp)
+                                .background(ProGold.copy(alpha = 0.85f))
+                        )
+                    }
+
+                    // Vertical Playhead Scrubber Indicator
+                    Box(
+                        modifier = Modifier
+                            .offset(x = playheadOffsetDp - 1.dp)
+                            .width(2.dp)
+                            .height(234.dp)
+                            .background(Color.White),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset(x = playheadOffsetDp - 6.dp, y = 2.dp)
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(ElectricBlueBright)
+                            .border(1.dp, Color.White, RoundedCornerShape(3.dp)),
+                    )
+                }
+            }
+        }
+
+        // Pro Contextual Timeline Editing Toolbar
+        val selectedMainClip = (timelineState.selection as? TimelineSelection.MainClip)?.let { sel ->
+            clips.firstOrNull { it.id == sel.clipId }
+        }
+        val selectedIndex = selectedMainClip?.let { sel -> clips.indexOfFirst { it.id == sel.id } } ?: -1
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            item(key = "act_split") {
+                TimelineActionChip(
+                    label = "Split",
+                    icon = Icons.Rounded.ContentCut,
+                    tint = ElectricBlueBright,
+                    enabled = clips.isNotEmpty() || timelineState.selection != TimelineSelection.None,
+                    onClick = onSplit,
+                    testTag = "timeline_action_split",
+                )
+            }
+            item(key = "act_trim") {
+                TimelineActionChip(
+                    label = "Trim",
+                    icon = Icons.Rounded.Tune,
+                    tint = ProGold,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenTrimSheet,
+                    testTag = "timeline_action_trim",
+                )
+            }
+            item(key = "act_crop") {
+                TimelineActionChip(
+                    label = "Crop",
+                    icon = Icons.Rounded.Crop,
+                    tint = ElectricCyan,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenCropSheet,
+                    testTag = "timeline_action_crop",
+                )
+            }
+            item(key = "act_adjust") {
+                TimelineActionChip(
+                    label = "Adjust",
+                    icon = Icons.Rounded.Tune,
+                    tint = ProGold,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenAdjustSheet,
+                    testTag = "timeline_action_adjust",
+                )
+            }
+            item(key = "act_filters") {
+                TimelineActionChip(
+                    label = "Filters",
+                    icon = Icons.Rounded.ColorLens,
+                    tint = ElectricCyan,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenFiltersSheet,
+                    testTag = "timeline_action_filters",
+                )
+            }
+            item(key = "act_effects") {
+                TimelineActionChip(
+                    label = "Effects",
+                    icon = Icons.Rounded.AutoAwesome,
+                    tint = StatusViolet,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenEffectsSheet,
+                    testTag = "timeline_action_effects",
+                )
+            }
+            item(key = "act_ai_tools") {
+                TimelineActionChip(
+                    label = "AI Tools",
+                    icon = Icons.Rounded.AutoAwesome,
+                    tint = ProGold,
+                    enabled = true,
+                    onClick = onOpenAiTools,
+                    testTag = "timeline_action_ai_tools",
+                )
+            }
+            item(key = "act_transform") {
+                TimelineActionChip(
+                    label = "Transform",
+                    icon = Icons.Rounded.Rotate90DegreesCw,
+                    tint = ElectricBlueBright,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenTransformSheet,
+                    testTag = "timeline_action_transform",
+                )
+            }
+            item(key = "act_speed") {
+                TimelineActionChip(
+                    label = "Speed",
+                    icon = Icons.Rounded.Speed,
+                    tint = ElectricCyan,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onOpenSpeedSheet,
+                    testTag = "timeline_action_speed",
+                )
+            }
+            item(key = "act_reverse") {
+                TimelineActionChip(
+                    label = "Reverse",
+                    icon = Icons.Rounded.FastRewind,
+                    tint = ProGold,
+                    enabled = selectedMainClip != null || clips.isNotEmpty(),
+                    onClick = onToggleReverse,
+                    testTag = "timeline_action_reverse",
+                )
+            }
+            item(key = "act_freeze") {
+                TimelineActionChip(
+                    label = "Freeze",
+                    icon = Icons.Rounded.AcUnit,
+                    tint = StatusTeal,
+                    enabled = clips.isNotEmpty(),
+                    onClick = onCaptureFreezeFrame,
+                    testTag = "timeline_action_freeze",
+                )
+            }
+            if (selectedIndex > 0) {
+                item(key = "act_move_left") {
+                    TimelineActionChip(
+                        label = "Move Left",
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        tint = TextPrimary,
+                        enabled = true,
+                        onClick = { onMoveMainClip(selectedIndex, selectedIndex - 1) },
+                        testTag = "timeline_action_move_left",
+                    )
+                }
+            }
+            if (selectedIndex in 0 until clips.lastIndex) {
+                item(key = "act_move_right") {
+                    TimelineActionChip(
+                        label = "Move Right",
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        tint = TextPrimary,
+                        enabled = true,
+                        onClick = { onMoveMainClip(selectedIndex, selectedIndex + 1) },
+                        testTag = "timeline_action_move_right",
+                    )
+                }
+            }
+            if (selectedMainClip != null && selectedIndex > 0) {
+                item(key = "act_transition") {
+                    TimelineActionChip(
+                        label = "Transition",
+                        icon = Icons.Rounded.AutoAwesomeMotion,
+                        tint = ProGold,
+                        enabled = true,
+                        onClick = { onOpenTransitionSheet(selectedMainClip) },
+                        testTag = "timeline_action_transition",
+                    )
+                }
+            }
+            item(key = "act_duplicate") {
+                TimelineActionChip(
+                    label = "Duplicate",
+                    icon = Icons.Rounded.ContentCopy,
+                    tint = TextPrimary,
+                    enabled = timelineState.selection != TimelineSelection.None,
+                    onClick = onDuplicate,
+                    testTag = "timeline_action_duplicate",
+                )
+            }
+            item(key = "act_delete") {
+                TimelineActionChip(
+                    label = "Delete",
+                    icon = Icons.Rounded.DeleteOutline,
+                    tint = StatusCrimson,
+                    enabled = timelineState.selection != TimelineSelection.None,
+                    onClick = onDelete,
+                    testTag = "timeline_action_delete",
+                )
+            }
+            val selectedLayer = (timelineState.selection as? TimelineSelection.TrackItem)?.let { sel ->
+                trackItems.firstOrNull { it.id == sel.itemId }
+            }
+            if (selectedLayer != null && (selectedLayer.trackType == TrackType.TEXT.id || selectedLayer.trackType == TrackType.STICKER.id)) {
+                item(key = "act_edit_layer_style") {
+                    TimelineActionChip(
+                        label = if (selectedLayer.trackType == TrackType.TEXT.id) "Edit Text" else "Edit Sticker",
+                        icon = Icons.Rounded.Edit,
+                        tint = ProGold,
+                        enabled = true,
+                        onClick = onEditSelectedLayer,
+                        testTag = "timeline_action_edit_layer",
+                    )
+                }
+            }
+            item(key = "act_add_text") {
+                TimelineActionChip(
+                    label = "+ Text",
+                    icon = Icons.Rounded.TextFields,
+                    tint = ProGold,
+                    enabled = true,
+                    onClick = onAddText,
+                    testTag = "timeline_action_add_text",
+                )
+            }
+            item(key = "act_captions") {
+                TimelineActionChip(
+                    label = "Captions",
+                    icon = Icons.Rounded.ClosedCaption,
+                    tint = ElectricCyan,
+                    enabled = true,
+                    onClick = onOpenCaptions,
+                    testTag = "timeline_action_captions",
+                )
+            }
+            item(key = "act_add_sticker") {
+                TimelineActionChip(
+                    label = "+ Sticker",
+                    icon = Icons.Rounded.EmojiEmotions,
+                    tint = StatusTeal,
+                    enabled = true,
+                    onClick = onAddSticker,
+                    testTag = "timeline_action_add_sticker",
+                )
+            }
+            item(key = "act_add_overlay") {
+                TimelineActionChip(
+                    label = "+ Overlay",
+                    icon = Icons.Rounded.Layers,
+                    tint = ElectricCyan,
+                    enabled = true,
+                    onClick = onAddOverlay,
+                    testTag = "timeline_action_add_overlay",
+                )
+            }
+            item(key = "act_add_audio") {
+                TimelineActionChip(
+                    label = "+ Audio",
+                    icon = Icons.Rounded.MusicNote,
+                    tint = StatusViolet,
+                    enabled = true,
+                    onClick = onAddAudio,
+                    testTag = "timeline_action_add_audio",
+                )
+            }
+            item(key = "act_audio_mix") {
+                val hasAudioTarget = clips.isNotEmpty() || audios.isNotEmpty()
+                TimelineActionChip(
+                    label = "Audio Mix",
+                    icon = Icons.Rounded.VolumeUp,
+                    tint = StatusViolet,
+                    enabled = hasAudioTarget,
+                    onClick = onOpenAudioMixSheet,
+                    testTag = "timeline_action_audio_mix",
+                )
+            }
+            item(key = "act_voice_rec") {
+                TimelineActionChip(
+                    label = "Voice",
+                    icon = Icons.Rounded.Mic,
+                    tint = StatusCrimson,
+                    enabled = true,
+                    onClick = onOpenVoiceRecorder,
+                    testTag = "timeline_action_voice",
+                )
+            }
+            item(key = "act_sfx") {
+                TimelineActionChip(
+                    label = "SFX",
+                    icon = Icons.Rounded.GraphicEq,
+                    tint = ElectricCyan,
+                    enabled = true,
+                    onClick = onOpenSoundEffects,
+                    testTag = "timeline_action_sfx",
+                )
+            }
+            item(key = "act_extract_audio") {
+                TimelineActionChip(
+                    label = "Extract Audio",
+                    icon = Icons.Rounded.AudioFile,
+                    tint = ProGold,
+                    enabled = clips.isNotEmpty(),
+                    onClick = onExtractAudio,
+                    testTag = "timeline_action_extract_audio",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackHeaderCell(label: String, color: Color, height: Dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .border(0.5.dp, NavyBorderSubtle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(5.dp),
+            color = color.copy(alpha = 0.16f),
+        ) {
+            Text(
+                text = label,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimelineRuler(
+    totalDurationMs: Long,
+    dpPerSecond: Float,
+    onSeek: (Long) -> Unit,
+) {
+    val density = LocalDensity.current
+    val pxPerSec = with(density) { dpPerSecond.dp.toPx() }
+    val stepSeconds = when {
+        dpPerSecond >= 110f -> 1
+        dpPerSecond >= 50f -> 2
+        else -> 5
+    }
+    val totalSeconds = (totalDurationMs / 1000L).toInt().coerceAtLeast(10)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .background(NavySurface)
+            .pointerInput(pxPerSec) {
+                detectTapGestures { offset ->
+                    val ms = ((offset.x / pxPerSec) * 1000f).toLong().coerceAtLeast(0L)
+                    onSeek(ms)
+                }
+            }
+            .pointerInput(pxPerSec) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val ms = ((change.position.x / pxPerSec) * 1000f).toLong().coerceAtLeast(0L)
+                    onSeek(ms)
+                }
+            }
+            .testTag("timeline_ruler"),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            for (sec in 0..totalSeconds) {
+                val x = sec * pxPerSec
+                val isMajor = sec % stepSeconds == 0
+                drawLine(
+                    color = if (isMajor) TextSecondary else NavyBorder,
+                    start = Offset(x, if (isMajor) size.height * 0.42f else size.height * 0.68f),
+                    end = Offset(x, size.height),
+                    strokeWidth = if (isMajor) 2f else 1f,
+                )
+            }
+        }
+        for (sec in 0..totalSeconds step stepSeconds) {
+            Text(
+                text = TimeFormatter.formatDuration(sec * 1000L),
+                fontSize = 9.sp,
+                color = TextMuted,
+                modifier = Modifier.offset(x = (sec * dpPerSecond + 3f).dp, y = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MainVideoTrackRow(
+    clips: List<MediaClipEntity>,
+    dpPerSecond: Float,
+    pxPerMs: Float,
+    selection: TimelineSelection,
+    onSelectClip: (Long) -> Unit,
+    onMoveClip: (Int, Int) -> Unit,
+    onTrimClip: (Long, Long, Long) -> Unit,
+    onTransitionClick: (MediaClipEntity) -> Unit,
+    onQuickAddMedia: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .background(NavyVoid.copy(alpha = 0.65f))
+            .border(0.5.dp, NavyBorderSubtle),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (clips.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ElectricBlueContainer,
+                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .padding(horizontal = 10.dp)
+                    .clickable(onClick = onQuickAddMedia),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(16.dp))
+                    Text("Add videos or photos to V1 track", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                }
+            }
+        } else {
+            var cursorMs = 0L
+            clips.forEachIndexed { index, clip ->
+                val clipStartDp = ((cursorMs / 1000f) * dpPerSecond).dp
+                val clipWidthDp = ((clip.durationMs / 1000f) * dpPerSecond).dp.coerceAtLeast(38.dp)
+                val isSelected = selection is TimelineSelection.MainClip && selection.clipId == clip.id
+                val hasCrop = clip.cropLeft > 0.01f || clip.cropTop > 0.01f || clip.cropRight < 0.99f || clip.cropBottom < 0.99f
+
+                var dragReorderDeltaPx by remember(clip.id) { mutableFloatStateOf(0f) }
+
+                Box(
+                    modifier = Modifier
+                        .offset(x = clipStartDp)
+                        .width(clipWidthDp)
+                        .height(50.dp)
+                        .padding(horizontal = 1.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(NavyCard)
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) ProGold else ElectricBlue.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onSelectClip(clip.id) }
+                        .pointerInput(clip.id, index, clips.size) {
+                            detectDragGestures(
+                                onDragEnd = {
+                                    if (dragReorderDeltaPx > 60f && index < clips.lastIndex) {
+                                        onMoveClip(index, index + 1)
+                                    } else if (dragReorderDeltaPx < -60f && index > 0) {
+                                        onMoveClip(index, index - 1)
+                                    }
+                                    dragReorderDeltaPx = 0f
+                                },
+                                onDragCancel = { dragReorderDeltaPx = 0f },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragReorderDeltaPx += dragAmount.x
+                                },
+                            )
+                        }
+                        .testTag("timeline_clip_${clip.id}"),
+                ) {
+                    AsyncImage(
+                        model = Uri.parse(clip.uri),
+                        contentDescription = clip.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NavyVoid.copy(alpha = 0.35f))
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = clip.displayName,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (hasCrop) {
+                            Text("CROP", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                        }
+                        if (kotlin.math.abs(clip.speed - 1f) > 0.04f) {
+                            Text("${"%.1f".format(clip.speed)}x", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ProGold)
+                        }
+                        if (clip.isReversed) {
+                            Text("REV", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = StatusCrimson)
+                        }
+                        if (clip.isMuted) {
+                            Text("MUTE", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = TextMuted)
+                        }
+                        if (clip.filterId != "none") {
+                            Text("FLT", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                        }
+                        if (clip.effectId != "none") {
+                            Text("FX", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = StatusViolet)
+                        }
+                    }
+
+                    Text(
+                        text = TimeFormatter.formatDuration(clip.durationMs),
+                        fontSize = 9.sp,
+                        color = ProGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+
+                    // Draggable Left & Right Trim Handles when Selected
+                    if (isSelected) {
+                        var leftAccumPx by remember(clip.id, clip.trimStartMs) { mutableFloatStateOf(0f) }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(14.dp)
+                                .fillMaxHeight()
+                                .background(ProGold)
+                                .pointerInput(clip.id, clip.trimStartMs, clip.effectiveTrimEndMs, pxPerMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            val deltaMs = (leftAccumPx / pxPerMs).toLong()
+                                            if (deltaMs != 0L) {
+                                                onTrimClip(clip.id, clip.trimStartMs + deltaMs, clip.effectiveTrimEndMs)
+                                            }
+                                            leftAccumPx = 0f
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            leftAccumPx += dragAmount
+                                        },
+                                    )
+                                }
+                                .testTag("trim_handle_left_${clip.id}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .height(18.dp)
+                                    .background(NavyVoid)
+                            )
+                        }
+
+                        var rightAccumPx by remember(clip.id, clip.effectiveTrimEndMs) { mutableFloatStateOf(0f) }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(14.dp)
+                                .fillMaxHeight()
+                                .background(ProGold)
+                                .pointerInput(clip.id, clip.trimStartMs, clip.effectiveTrimEndMs, pxPerMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            val deltaMs = (rightAccumPx / pxPerMs).toLong()
+                                            if (deltaMs != 0L) {
+                                                onTrimClip(clip.id, clip.trimStartMs, clip.effectiveTrimEndMs + deltaMs)
+                                            }
+                                            rightAccumPx = 0f
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            rightAccumPx += dragAmount
+                                        },
+                                    )
+                                }
+                                .testTag("trim_handle_right_${clip.id}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .height(18.dp)
+                                    .background(NavyVoid)
+                            )
+                        }
+                    }
+                }
+
+                // Transition Connector Badge between adjacent clips
+                if (index > 0) {
+                    val trans = TransitionType.fromId(clip.transitionType)
+                    val hasTransition = trans != TransitionType.NONE
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (hasTransition) ProGold else NavySurface,
+                        border = BorderStroke(1.dp, if (hasTransition) Color.White else ElectricBlue),
+                        modifier = Modifier
+                            .offset(x = clipStartDp - 11.dp)
+                            .size(22.dp)
+                            .clickable { onTransitionClick(clip) }
+                            .testTag("transition_badge_${clip.id}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (hasTransition) "✦" else "◇",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasTransition) NavyVoid else TextPrimary,
+                            )
+                        }
+                    }
+                }
+
+                cursorMs += clip.durationMs
+            }
+
+            // End-cap Quick Import + Button
+            val endOffsetDp = ((cursorMs / 1000f) * dpPerSecond).dp + 8.dp
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = NavyCard,
+                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .offset(x = endOffsetDp)
+                    .size(width = 42.dp, height = 46.dp)
+                    .clickable(onClick = onQuickAddMedia)
+                    .testTag("timeline_v1_add_clip"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add clip", tint = ElectricBlueBright, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryTrackRow(
+    items: List<TimelineTrackItemEntity>,
+    trackType: TrackType,
+    accentColor: Color,
+    rowHeight: Dp,
+    dpPerSecond: Float,
+    pxPerMs: Float,
+    selection: TimelineSelection,
+    onSelect: (Long) -> Unit,
+    onMove: (Long, Long, Long) -> Unit,
+    onTrim: (Long, Long, Long) -> Unit,
+    onQuickAdd: () -> Unit,
+    showWaveform: Boolean = false,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(rowHeight)
+            .background(NavyDeep)
+            .border(0.5.dp, NavyBorderSubtle),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (items.isEmpty()) {
+            Text(
+                text = "+ Tap to add ${trackType.label} layer",
+                fontSize = 10.sp,
+                color = TextMuted,
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .clickable(onClick = onQuickAdd),
+            )
+        } else {
+            items.forEach { item ->
+                val isSelected = selection is TimelineSelection.TrackItem && selection.itemId == item.id
+                val baseX = ((item.startMs / 1000f) * dpPerSecond).dp
+                val blockWidth = ((item.durationMs / 1000f) * dpPerSecond).dp.coerceAtLeast(48.dp)
+                var dragOffsetPx by remember(item.id, item.startMs) { mutableFloatStateOf(0f) }
+
+                Box(
+                    modifier = Modifier
+                        .offset(x = baseX)
+                        .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
+                        .width(blockWidth)
+                        .height(rowHeight - 6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accentColor.copy(alpha = if (isSelected) 0.34f else 0.22f))
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) Color.White else accentColor.copy(alpha = 0.75f),
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                        .clickable { onSelect(item.id) }
+                        .pointerInput(item.id, item.startMs, item.durationMs, pxPerMs) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    val deltaMs = (dragOffsetPx / pxPerMs).toLong()
+                                    dragOffsetPx = 0f
+                                    if (deltaMs != 0L) {
+                                        onMove(item.id, (item.startMs + deltaMs).coerceAtLeast(0L), item.durationMs)
+                                    }
+                                },
+                                onDragCancel = { dragOffsetPx = 0f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffsetPx += dragAmount
+                                },
+                            )
+                        }
+                        .testTag("track_item_${item.id}"),
+                ) {
+                    if (showWaveform) {
+                        val realPeaks = remember(item.waveformPeaks) { item.parsedWaveform() }
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val barCount = (size.width / 7f).toInt().coerceIn(8, 96)
+                            val step = size.width / barCount
+                            val volScale = if (item.isMuted) 0.2f else item.volume.coerceIn(0.2f, 1.5f)
+                            for (i in 0 until barCount) {
+                                val rawAmp = if (realPeaks.isNotEmpty()) {
+                                    val pIdx = ((i.toFloat() / barCount) * realPeaks.size)
+                                        .toInt().coerceIn(0, realPeaks.lastIndex)
+                                    realPeaks[pIdx]
+                                } else {
+                                    0.25f + (((i * 37 + item.id.toInt() * 13) % 70) / 100f)
+                                }
+                                val posMs = ((i.toFloat() / barCount) * item.durationMs).toLong()
+                                val env = com.example.media.audio.AudioWaveformExtractor.computeFadeEnvelope(
+                                    offsetMs = posMs,
+                                    durationMs = item.durationMs,
+                                    fadeInMs = item.fadeInMs,
+                                    fadeOutMs = item.fadeOutMs,
+                                )
+                                val amp = (rawAmp * volScale * env).coerceIn(0.08f, 0.96f)
+                                val barH = size.height * amp
+                                drawLine(
+                                    color = if (item.isMuted) TextMuted.copy(alpha = 0.35f) else accentColor.copy(alpha = 0.65f),
+                                    start = Offset(i * step + 3f, (size.height - barH) / 2f),
+                                    end = Offset(i * step + 3f, (size.height + barH) / 2f),
+                                    strokeWidth = 2.5f,
+                                )
+                            }
+                            // Visual gold fade slope indicators
+                            if (!item.isMuted && item.fadeInMs > 0L) {
+                                val fadeInX = (size.width * (item.fadeInMs.toFloat() / item.durationMs.coerceAtLeast(1L))).coerceIn(4f, size.width * 0.5f)
+                                drawLine(
+                                    color = ProGold.copy(alpha = 0.85f),
+                                    start = Offset(0f, size.height),
+                                    end = Offset(fadeInX, 2f),
+                                    strokeWidth = 2f,
+                                )
+                            }
+                            if (!item.isMuted && item.fadeOutMs > 0L) {
+                                val fadeOutX = size.width - (size.width * (item.fadeOutMs.toFloat() / item.durationMs.coerceAtLeast(1L))).coerceIn(4f, size.width * 0.5f)
+                                drawLine(
+                                    color = ProGold.copy(alpha = 0.85f),
+                                    start = Offset(fadeOutX, 2f),
+                                    end = Offset(size.width, size.height),
+                                    strokeWidth = 2f,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = item.label,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showWaveform && item.isMuted) TextMuted else TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (trackType == TrackType.TEXT && item.isSubtitle) {
+                            Text("SUB", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                        }
+                        if (showWaveform && item.isMuted) {
+                            Text("MUTE", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = StatusCrimson)
+                        } else if (showWaveform && item.noiseReductionLevel > 0.02f) {
+                            Text("NR", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = StatusTeal)
+                        }
+                        if (showWaveform && !item.isMuted && kotlin.math.abs(item.volume - 1f) > 0.05f) {
+                            Text("${(item.volume * 100).toInt()}%", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ProGold)
+                        }
+                        Text(
+                            text = TimeFormatter.formatDuration(item.durationMs),
+                            fontSize = 9.sp,
+                            color = accentColor,
+                        )
+                    }
+
+                    // Right duration trim handle when selected
+                    if (isSelected) {
+                        var trimAccumPx by remember(item.id, item.durationMs) { mutableFloatStateOf(0f) }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(12.dp)
+                                .fillMaxHeight()
+                                .background(accentColor)
+                                .pointerInput(item.id, item.startMs, item.durationMs, pxPerMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            val deltaMs = (trimAccumPx / pxPerMs).toLong()
+                                            trimAccumPx = 0f
+                                            if (deltaMs != 0L) {
+                                                onTrim(item.id, item.startMs, (item.durationMs + deltaMs).coerceAtLeast(400L))
+                                            }
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            trimAccumPx += dragAmount
+                                        },
+                                    )
+                                },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineActionChip(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (enabled) NavyCard else NavySurface,
+        border = BorderStroke(1.dp, if (enabled) NavyBorder else NavyBorderSubtle),
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (enabled) tint else TextMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) TextPrimary else TextMuted,
+            )
+        }
+    }
+}

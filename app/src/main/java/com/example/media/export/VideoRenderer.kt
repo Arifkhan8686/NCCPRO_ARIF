@@ -1335,6 +1335,7 @@ object TimelineAudioMixer {
  */
 @OptIn(UnstableApi::class)
 private class TimelineCompositeOverlay private constructor(
+    private val appContext: Context,
     private val overlayWidth: Int,
     private val overlayHeight: Int,
     private val clipTimelineWindows: List<ClipTimelineWindow>,
@@ -1472,9 +1473,10 @@ private class TimelineCompositeOverlay private constructor(
                 layers = activeThreeDSpecs,
                 sceneConfig = primaryCfg,
                 globalTimeMs = timeMs,
-                context = null,
+                context = appContext,
                 selectedLayerId = null,
                 drawBackdrop = primaryCfg.showBackdrop,
+                audioItems = audioTrackItems,
             )
         }
 
@@ -1990,6 +1992,7 @@ private class TimelineCompositeOverlay private constructor(
             }
 
             return TimelineCompositeOverlay(
+                appContext = context.applicationContext,
                 overlayWidth = ovW.coerceAtLeast(256),
                 overlayHeight = ovH.coerceAtLeast(256),
                 clipTimelineWindows = windows,

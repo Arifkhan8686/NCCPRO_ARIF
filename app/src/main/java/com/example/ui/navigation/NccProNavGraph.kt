@@ -33,6 +33,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.NccProApplication
 import com.example.cartoon.cartoonStudioDestination
+import com.example.threed.cartoon3DStudioDestination
 import com.example.ui.exports.ExportHistoryScreen
 import com.example.ui.exports.ExportHistoryViewModel
 import com.example.ui.exports.ExportScreen
@@ -296,25 +297,10 @@ fun NccProAppShell() {
                         mediaImportManager = app.mediaImportManager,
                     )
 
-                    composable(
-                        route = NavRoutes.THREED_STUDIO,
-                        arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
-                    ) { entry ->
-                        val projectId = entry.arguments?.getLong("projectId") ?: return@composable
-                        com.example.threed.ThreeDStudioScreen(
-                            projectId = projectId,
-                            projectRepository = app.projectRepository,
-                            onNavigateBack = { navController.popBackStack() },
-                            onOpenWorkspace = { targetId ->
-                                navController.navigate(NavRoutes.workspaceRoute(targetId)) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onOpenExport = { exportProjectId ->
-                                navController.navigate(NavRoutes.exportRoute(exportProjectId))
-                            },
-                        )
-                    }
+                    cartoon3DStudioDestination(
+                        navController = navController,
+                        projectRepository = app.projectRepository,
+                    )
 
                     composable(
                         route = NavRoutes.EXPORT,

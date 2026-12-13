@@ -632,6 +632,7 @@ fun VideoPreviewStage(
                                         context = previewContext,
                                         selectedLayerId = null,
                                         drawBackdrop = primaryCfg.showBackdrop,
+                                        audioItems = audioTrackItems,
                                     )
                                 }
                             }

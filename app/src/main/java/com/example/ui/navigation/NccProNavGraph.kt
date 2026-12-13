@@ -32,6 +32,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.NccProApplication
+import com.example.cartoon.cartoonStudioDestination
 import com.example.ui.exports.ExportHistoryScreen
 import com.example.ui.exports.ExportHistoryViewModel
 import com.example.ui.exports.ExportScreen
@@ -187,6 +188,19 @@ fun NccProAppShell() {
                                     },
                                 )
                             },
+                            onLaunchThreeDStudio = {
+                                homeViewModel.createProject(
+                                    title = "3D Animation Scene",
+                                    type = com.example.data.model.ProjectType.VIDEO,
+                                    aspectRatio = com.example.data.model.AspectRatioPreset.RATIO_9_16,
+                                    fps = 30,
+                                    isDraft = false,
+                                    workflowPreset = "3D Studio",
+                                    onCreated = { newProjectId ->
+                                        navController.navigate(NavRoutes.threeDStudioRoute(newProjectId))
+                                    },
+                                )
+                            },
                         )
                     }
 
@@ -270,18 +284,26 @@ fun NccProAppShell() {
                             onOpenCartoonStudio = { cartoonProjectId ->
                                 navController.navigate(NavRoutes.cartoonStudioRoute(cartoonProjectId))
                             },
+                            onOpenThreeDStudio = { threeDProjectId ->
+                                navController.navigate(NavRoutes.threeDStudioRoute(threeDProjectId))
+                            },
                         )
                     }
 
+                    cartoonStudioDestination(
+                        navController = navController,
+                        projectRepository = app.projectRepository,
+                        mediaImportManager = app.mediaImportManager,
+                    )
+
                     composable(
-                        route = NavRoutes.CARTOON_STUDIO,
+                        route = NavRoutes.THREED_STUDIO,
                         arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
                     ) { entry ->
                         val projectId = entry.arguments?.getLong("projectId") ?: return@composable
-                        CartoonStudioScreen(
+                        com.example.threed.ThreeDStudioScreen(
                             projectId = projectId,
                             projectRepository = app.projectRepository,
-                            mediaImportManager = app.mediaImportManager,
                             onNavigateBack = { navController.popBackStack() },
                             onOpenWorkspace = { targetId ->
                                 navController.navigate(NavRoutes.workspaceRoute(targetId)) {

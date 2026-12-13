@@ -69,6 +69,68 @@ enum class CartoonCharacterStyle(
 }
 
 /**
+ * Hair style customization options for 2D cartoon characters.
+ */
+enum class CartoonHairStyle(
+    val id: String,
+    val label: String,
+) {
+    SHORT_CLASSIC("short_classic", "Classic"),
+    SPIKY("spiky", "Spiky"),
+    CURLY("curly", "Curly"),
+    LONG_FLOWING("long_flowing", "Long"),
+    SIDE_PART("side_part", "Side Part"),
+    PONYTAIL("ponytail", "Ponytail"),
+    BALD("bald", "Bald");
+
+    companion object {
+        fun fromId(id: String?): CartoonHairStyle =
+            entries.firstOrNull { it.id == id } ?: SHORT_CLASSIC
+    }
+}
+
+/**
+ * Face customization presets (eye shape, brows, blush, facial hair accents).
+ */
+enum class CartoonFaceStyle(
+    val id: String,
+    val label: String,
+) {
+    CLASSIC_ROUND("classic_round", "Classic"),
+    BIG_ANIME("big_anime", "Big Eyes"),
+    BOLD_COMIC("bold_comic", "Bold Comic"),
+    SOFT_CUTE("soft_cute", "Soft Blush"),
+    EXPRESSIVE_BROWS("expressive_brows", "Thick Brows"),
+    BEARD_STUBBLE("beard_stubble", "Mustache & Beard");
+
+    companion object {
+        fun fromId(id: String?): CartoonFaceStyle =
+            entries.firstOrNull { it.id == id } ?: CLASSIC_ROUND
+    }
+}
+
+/**
+ * Outfit customization presets that layer on top of any character body style.
+ */
+enum class CartoonOutfitStyle(
+    val id: String,
+    val label: String,
+) {
+    DEFAULT_STYLE("default_style", "Style Default"),
+    CASUAL_TEE("casual_tee", "Casual Tee"),
+    KURTA_SCARF("kurta_scarf", "Kurta & Scarf"),
+    STREET_HOODIE("street_hoodie", "Street Hoodie"),
+    SUIT_JACKET("suit_jacket", "Suit & Tie"),
+    SCHOOL_UNIFORM("school_uniform", "School Uniform"),
+    SPORT_JERSEY("sport_jersey", "Sport Jersey");
+
+    companion object {
+        fun fromId(id: String?): CartoonOutfitStyle =
+            entries.firstOrNull { it.id == id } ?: DEFAULT_STYLE
+    }
+}
+
+/**
  * Facial expressions & acting states switchable across timeline timestamps.
  */
 enum class CartoonExpression(
@@ -80,8 +142,8 @@ enum class CartoonExpression(
     ANGRY("angry", "Angry", "😠"),
     SURPRISED("surprised", "Surprised", "😮"),
     SAD("sad", "Sad", "😢"),
-    TALKING("talking", "Talking / Lip-Sync", "🗣"),
     LAUGHING("laughing", "Laughing", "😄"),
+    TALKING("talking", "Talking", "🗣"),
     IDLE("idle", "Idle", "😐");
 
     companion object {
@@ -89,6 +151,39 @@ enum class CartoonExpression(
             entries.firstOrNull { it.id == id } ?: HAPPY
     }
 }
+
+/**
+ * Viseme mouth shapes used for audio-synchronized lip-sync & mouth flap animation.
+ */
+enum class CartoonMouthShape(
+    val id: String,
+    val label: String,
+) {
+    AUTO("auto", "Auto Visemes"),
+    CLOSED("closed", "Closed"),
+    SMALL_O("small_o", "Small O"),
+    WIDE_AH("wide_ah", "Wide Ah"),
+    SMILE_EE("smile_ee", "Smile Ee"),
+    ROUND_OO("round_oo", "Round Oo"),
+    TEETH_FV("teeth_fv", "Teeth F/V");
+
+    companion object {
+        val selectableVisemes: List<CartoonMouthShape> = entries
+
+        fun fromId(id: String?): CartoonMouthShape =
+            entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
+/**
+ * Evaluated lip-sync state at a specific project playback timestamp.
+ */
+data class LipSyncFrameState(
+    val openness: Float = 0f,
+    val mouthShape: CartoonMouthShape = CartoonMouthShape.CLOSED,
+    val isTalkingActive: Boolean = false,
+    val audioEnergy: Float = 0f,
+)
 
 /**
  * Props & accessories that either attach to a character or sit independently on canvas.
@@ -102,8 +197,8 @@ enum class CartoonPropType(
     MEGAPHONE("megaphone", "Megaphone", 0xFFFF5252L),
     HAT("hat", "Hat", 0xFFF5C542L),
     GLASSES("glasses", "Glasses", 0xFF1A237EL),
+    MIC("mic", "Microphone", 0xFF00E5FFL),
     STICK("stick", "Stick", 0xFF8D6E63L),
-    MIC("mic", "Mic", 0xFF00E5FFL),
     BAG("bag", "Bag", 0xFF26A69AL);
 
     companion object {
@@ -123,12 +218,17 @@ enum class CartoonBackgroundStyle(
     val subtitle: String,
     val previewAccentArgb: Long,
 ) {
-    VILLAGE_HILLS("village_hills", "Village & Hills", "Cottage, hills & sunny sky", 0xFF4CAF50L),
-    CITY_STREET("city_street", "City Street", "Skyline, lamps & crosswalk", 0xFF2979FFL),
+    VILLAGE_HILLS("village_hills", "Village", "Cottage, hills & sunny sky", 0xFF4CAF50L),
+    CITY_STREET("city_street", "City", "Skyline, lamps & crosswalk", 0xFF2979FFL),
     CLASSROOM("classroom", "Classroom", "Chalkboard, desks & clock", 0xFF00897BL),
+    SCHOOL("school", "School", "Campus building, bell & yard", 0xFFEF6C00L),
+    COZY_ROOM("cozy_room", "Home", "Living room, sofa & window", 0xFFFF8F00L),
+    STREET("street", "Street", "Shops, road, trees & walkway", 0xFF42A5F5L),
+    STUDIO("studio", "Studio", "Softbox lights & cyclorama", 0xFF7E57C2L),
+    GREEN_SCREEN("green_screen", "Green Screen", "Chroma key green backdrop", 0xFF00B140L),
     PARK("park", "Sunny Park", "Trees, bench & winding path", 0xFF66BB6AL),
     NIGHT_SKY("night_sky", "Night Sky", "Crescent moon & starry hills", 0xFF3F51B5L),
-    CUSTOM_MEDIA("custom_media", "Custom Media", "Imported image or video", 0xFFF5C542L);
+    CUSTOM_MEDIA("custom_media", "Custom Background", "Imported image or video", 0xFFF5C542L);
 
     companion object {
         val builtInScenes: List<CartoonBackgroundStyle> = entries.filter { it != CUSTOM_MEDIA }
@@ -139,16 +239,20 @@ enum class CartoonBackgroundStyle(
 }
 
 /**
- * Speech bubble, thought cloud, and stylized comic title templates.
+ * Phase 6: Speech Bubble, Thought Bubble, Comic Dialogue, Rounded Bubble, Rectangular Bubble,
+ * Custom Text Bubble, and Comic Title templates.
  */
 enum class CartoonBubbleStyle(
     val id: String,
     val label: String,
 ) {
-    SPEECH_LEFT("speech_left", "Speech (Left Tail)"),
-    SPEECH_RIGHT("speech_right", "Speech (Right Tail)"),
-    THOUGHT_CLOUD("thought_cloud", "Thought Cloud"),
-    SHOUT_BURST("shout_burst", "Shout Burst"),
+    SPEECH_LEFT("speech_left", "Speech Bubble"),
+    SPEECH_RIGHT("speech_right", "Speech (Right)"),
+    THOUGHT_CLOUD("thought_cloud", "Thought Bubble"),
+    SHOUT_BURST("shout_burst", "Comic Dialogue"),
+    ROUNDED_BUBBLE("rounded_bubble", "Rounded Bubble"),
+    RECTANGULAR_BUBBLE("rectangular_bubble", "Rectangular Bubble"),
+    CUSTOM_TEXT_BUBBLE("custom_text_bubble", "Custom Text Bubble"),
     COMIC_TITLE("comic_title", "Comic Title");
 
     companion object {
@@ -158,20 +262,21 @@ enum class CartoonBubbleStyle(
 }
 
 /**
- * Character & prop motion animation presets with timeline start/end support.
+ * Phase 7: Independent per-layer animation presets synchronized with project playback time.
  */
 enum class CartoonAnimationType(
     val id: String,
     val label: String,
 ) {
-    IDLE_BREATHING("idle_breathing", "Idle Breathing"),
-    WALK_SLIDE("walk_slide", "Walk / Slide"),
+    IDLE_BREATHING("idle_breathing", "Idle"),
+    WALK_SLIDE("walk_slide", "Walk"),
+    SLIDE("slide", "Slide"),
     BOUNCE("bounce", "Bounce"),
-    JUMP_FLOAT("jump_float", "Jump / Float"),
-    WAVE_HAND("wave_hand", "Wave Hand"),
-    TALK_MOUTH_FLAP("talk_mouth_flap", "Talk Mouth Flap"),
-    SHAKE_REACTION("shake_reaction", "Shake Reaction"),
-    POP_IN_SLIDE_OUT("pop_in_slide_out", "Pop-In / Slide-Out");
+    JUMP_FLOAT("jump_float", "Jump"),
+    WAVE_HAND("wave_hand", "Wave"),
+    SHAKE_REACTION("shake_reaction", "Shake"),
+    TALK_MOUTH_FLAP("talk_mouth_flap", "Talk Flap"),
+    POP_IN_SLIDE_OUT("pop_in_slide_out", "Pop-In / Out");
 
     companion object {
         fun fromId(id: String?): CartoonAnimationType =
@@ -179,10 +284,40 @@ enum class CartoonAnimationType(
     }
 }
 
-enum class CartoonLayerType(val id: String, val trackTypeId: String) {
-    CHARACTER("character", "overlay"),
-    PROP("prop", "sticker"),
-    SPEECH_BUBBLE("speech_bubble", "text");
+/**
+ * Interpolation curve used between consecutive [CartoonMotionKeyframe]s.
+ */
+enum class CartoonKeyframeEasing(
+    val id: String,
+    val label: String,
+) {
+    LINEAR("linear", "Linear"),
+    EASE_IN("ease_in", "Ease In"),
+    EASE_OUT("ease_out", "Ease Out"),
+    EASE_IN_OUT("ease_in_out", "Smooth"),
+    BOUNCE_OUT("bounce_out", "Bounce");
+
+    companion object {
+        fun fromId(id: String?): CartoonKeyframeEasing =
+            entries.firstOrNull { it.id == id } ?: EASE_IN_OUT
+    }
+}
+
+/**
+ * Supported layer categories in Cartoon Studio (Phase 5 & Phase 8 Multi-Track Timeline).
+ */
+enum class CartoonLayerType(
+    val id: String,
+    val trackTypeId: String,
+    val displayLabel: String,
+) {
+    BACKGROUND("background", "overlay", "Background"),
+    CHARACTER("character", "overlay", "Character"),
+    PROP("prop", "sticker", "Props"),
+    SPEECH_BUBBLE("speech_bubble", "text", "Bubble"),
+    TEXT("text", "text", "Text"),
+    AUDIO("audio", "audio", "Audio"),
+    VIDEO("video", "overlay", "Video");
 
     companion object {
         fun fromId(id: String?): CartoonLayerType =
@@ -199,7 +334,8 @@ data class ExpressionKeyframe(
 )
 
 /**
- * Spatial keyframe along a layer's timeline duration for smooth movement paths.
+ * Phase 7: Keyframe along a layer's timeline duration supporting Position, Scale, Rotation,
+ * Opacity, and smooth Easing transitions.
  */
 data class CartoonMotionKeyframe(
     val timeOffsetMs: Long,
@@ -207,10 +343,25 @@ data class CartoonMotionKeyframe(
     val posY: Float,
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
+    val opacity: Float = 1f,
+    val easing: CartoonKeyframeEasing = CartoonKeyframeEasing.EASE_IN_OUT,
 )
 
 /**
- * Curated dark-navy-studio-friendly color swatches for customizing cartoon characters & bubbles.
+ * Multi-scene container enabling scene creation, editing, duplication, deletion, and switching.
+ */
+data class CartoonSceneSpec(
+    val sceneId: String,
+    val name: String,
+    val backgroundStyle: CartoonBackgroundStyle = CartoonBackgroundStyle.VILLAGE_HILLS,
+    val customMediaUri: String? = null,
+    val isVideoBackground: Boolean = false,
+    val durationMs: Long = 8_000L,
+    val layers: List<CartoonLayerSpec> = emptyList(),
+)
+
+/**
+ * Curated studio color swatches for customizing cartoon characters, outfits, hair & bubbles.
  */
 object CartoonPalettes {
     val skinSwatches: List<Long> = listOf(
@@ -233,6 +384,17 @@ object CartoonPalettes {
         0xFFEC407AL,
     )
 
+    val pantsSwatches: List<Long> = listOf(
+        0xFF1A2942L,
+        0xFF263238L,
+        0xFFF2E8D5L,
+        0xFF37474FL,
+        0xFF5D4037L,
+        0xFF1E88E5L,
+        0xFF2E7D32L,
+        0xFF6A1B9AL,
+    )
+
     val hairSwatches: List<Long> = listOf(
         0xFF1C1917L,
         0xFF4E342EL,
@@ -249,13 +411,33 @@ object CartoonPalettes {
         0xFF0F1A33L,
         0xFF00E5FFL,
         0xFFFFCDD2L,
+        0xFFC8E6C9L,
+        0xFFE1BEE7L,
+    )
+
+    val bubbleTextSwatches: List<Long> = listOf(
+        0xFF0B1224L,
+        0xFFFFFFFFL,
+        0xFFF5C542L,
+        0xFFE53935L,
+        0xFF1565C0L,
+        0xFF2E7D32L,
+    )
+
+    val bubbleBorderSwatches: List<Long> = listOf(
+        0xFF141824L,
+        0xFFF5C542L,
+        0xFF2979FFL,
+        0xFFE53935L,
+        0xFF00E5FFL,
+        0xFFFFFFFFL,
     )
 }
 
 /**
- * Complete serializable specification for a Cartoon Layer (Character, Standalone Prop, or Speech Bubble).
- * Persisted inside [com.example.data.local.TimelineTrackItemEntity.cartoonPayload] so it renders
- * identically across Cartoon Studio, Project Workspace Preview, and Export Studio MP4 output.
+ * Complete serializable specification for a Cartoon Layer (Background, Character, Prop, Speech Bubble,
+ * Text, Audio, or Video). Persisted inside [com.example.data.local.TimelineTrackItemEntity.cartoonPayload]
+ * so it renders identically across Cartoon Studio, Project Workspace Preview, and Export Studio MP4 output.
  */
 data class CartoonLayerSpec(
     val layerId: String,
@@ -268,11 +450,17 @@ data class CartoonLayerSpec(
     val posY: Float = 0.62f,
     val scale: Float = 1.0f,
     val rotationDeg: Float = 0f,
+    val opacity: Float = 1.0f,
     val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
     val zOrder: Int = 0,
     val isLocked: Boolean = false,
+    val isVisible: Boolean = true,
     // Character properties
     val characterStyle: CartoonCharacterStyle = CartoonCharacterStyle.CLASSIC_COMIC,
+    val hairStyle: CartoonHairStyle = CartoonHairStyle.SHORT_CLASSIC,
+    val faceStyle: CartoonFaceStyle = CartoonFaceStyle.CLASSIC_ROUND,
+    val outfitStyle: CartoonOutfitStyle = CartoonOutfitStyle.DEFAULT_STYLE,
     val skinColorArgb: Long = CartoonCharacterStyle.CLASSIC_COMIC.defaultSkinArgb,
     val shirtColorArgb: Long = CartoonCharacterStyle.CLASSIC_COMIC.defaultShirtArgb,
     val hairColorArgb: Long = CartoonCharacterStyle.CLASSIC_COMIC.defaultHairArgb,
@@ -283,15 +471,26 @@ data class CartoonLayerSpec(
     // Standalone prop properties
     val propType: CartoonPropType = CartoonPropType.MEGAPHONE,
     val propAccentArgb: Long = CartoonPropType.MEGAPHONE.defaultAccentArgb,
-    // Speech bubble / title properties
+    // Phase 6: Speech bubble / text properties
     val bubbleStyle: CartoonBubbleStyle = CartoonBubbleStyle.SPEECH_LEFT,
     val bubbleText: String = "Hello everyone!",
+    val bubbleFontId: String = "space_grotesk",
+    val bubbleFontSizeSp: Float = 18f,
     val bubbleBgArgb: Long = 0xFFFFFFFFL,
     val bubbleTextArgb: Long = 0xFF0B1224L,
-    // Animation & lip-sync
+    val bubbleBorderArgb: Long = 0xFF141824L,
+    // Phase 7: Animation & lip-sync
     val animationType: CartoonAnimationType = CartoonAnimationType.IDLE_BREATHING,
     val motionKeyframes: List<CartoonMotionKeyframe> = emptyList(),
     val audioLipSyncEnabled: Boolean = false,
+    val talkingEnabled: Boolean = false,
+    val mouthFlapEnabled: Boolean = true,
+    val mouthShapeOverride: CartoonMouthShape = CartoonMouthShape.AUTO,
+    // Background / Media / Audio layer fields
+    val mediaUri: String = "",
+    val backgroundStyle: CartoonBackgroundStyle = CartoonBackgroundStyle.VILLAGE_HILLS,
+    val audioVolume: Float = 1.0f,
+    val sceneId: String = "scene_1",
 ) {
     val endMs: Long
         get() = startMs + durationMs.coerceAtLeast(300L)
@@ -314,37 +513,10 @@ data class CartoonLayerSpec(
     }
 
     /**
-     * Evaluates smoothly interpolated spatial transform (posX, posY, scale, rotationDeg) at [localTimeMs].
+     * Evaluates smoothly interpolated spatial + opacity transform at [localTimeMs].
      */
     fun evaluateSpatialAt(localTimeMs: Long): CartoonMotionKeyframe {
-        if (motionKeyframes.isEmpty()) {
-            return CartoonMotionKeyframe(localTimeMs, posX, posY, scale, rotationDeg)
-        }
-        val sorted = motionKeyframes.sortedBy { it.timeOffsetMs }
-        if (sorted.size == 1 || localTimeMs <= sorted.first().timeOffsetMs) {
-            return sorted.first()
-        }
-        if (localTimeMs >= sorted.last().timeOffsetMs) {
-            return sorted.last()
-        }
-        for (i in 0 until sorted.lastIndex) {
-            val k0 = sorted[i]
-            val k1 = sorted[i + 1]
-            if (localTimeMs in k0.timeOffsetMs..k1.timeOffsetMs) {
-                val span = (k1.timeOffsetMs - k0.timeOffsetMs).coerceAtLeast(1L).toFloat()
-                val rawT = ((localTimeMs - k0.timeOffsetMs).toFloat() / span).coerceIn(0f, 1f)
-                // Smoothstep ease-in-out for natural cartoon motion paths
-                val t = rawT * rawT * (3f - 2f * rawT)
-                return CartoonMotionKeyframe(
-                    timeOffsetMs = localTimeMs,
-                    posX = k0.posX + (k1.posX - k0.posX) * t,
-                    posY = k0.posY + (k1.posY - k0.posY) * t,
-                    scale = k0.scale + (k1.scale - k0.scale) * t,
-                    rotationDeg = k0.rotationDeg + (k1.rotationDeg - k0.rotationDeg) * t,
-                )
-            }
-        }
-        return sorted.last()
+        return CartoonAnimationEngine.interpolateKeyframes(this, localTimeMs)
     }
 
     fun withExpressionKeyframe(timeOffsetMs: Long, expression: CartoonExpression): CartoonLayerSpec {
@@ -363,6 +535,8 @@ data class CartoonLayerSpec(
         py: Float = posY,
         sc: Float = scale,
         rot: Float = rotationDeg,
+        op: Float = opacity,
+        ease: CartoonKeyframeEasing = CartoonKeyframeEasing.EASE_IN_OUT,
     ): CartoonLayerSpec {
         val clamped = timeOffsetMs.coerceIn(0L, durationMs.coerceAtLeast(300L))
         val filtered = motionKeyframes.filterNot { abs(it.timeOffsetMs - clamped) < 120L }
@@ -372,8 +546,15 @@ data class CartoonLayerSpec(
             posY = py.coerceIn(0.05f, 0.95f),
             scale = sc.coerceIn(0.35f, 2.5f),
             rotationDeg = rot.coerceIn(-180f, 180f),
+            opacity = op.coerceIn(0f, 1f),
+            easing = ease,
         )
         return copy(motionKeyframes = (filtered + kf).sortedBy { it.timeOffsetMs })
+    }
+
+    fun withoutMotionKeyframeNear(timeOffsetMs: Long): CartoonLayerSpec {
+        val clamped = timeOffsetMs.coerceIn(0L, durationMs.coerceAtLeast(300L))
+        return copy(motionKeyframes = motionKeyframes.filterNot { abs(it.timeOffsetMs - clamped) < 180L })
     }
 
     fun toJsonString(): String {
@@ -381,10 +562,16 @@ data class CartoonLayerSpec(
         root.put("layerId", layerId)
         root.put("layerType", layerType.id)
         root.put("label", label)
+        root.put("opacity", opacity.toDouble())
         root.put("flipH", flipHorizontal)
+        root.put("flipV", flipVertical)
         root.put("zOrder", zOrder)
         root.put("locked", isLocked)
+        root.put("visible", isVisible)
         root.put("charStyle", characterStyle.id)
+        root.put("hairStyle", hairStyle.id)
+        root.put("faceStyle", faceStyle.id)
+        root.put("outfitStyle", outfitStyle.id)
         root.put("skin", skinColorArgb)
         root.put("shirt", shirtColorArgb)
         root.put("hair", hairColorArgb)
@@ -394,10 +581,20 @@ data class CartoonLayerSpec(
         root.put("propAccent", propAccentArgb)
         root.put("bubbleStyle", bubbleStyle.id)
         root.put("bubbleText", bubbleText)
+        root.put("bubbleFontId", bubbleFontId)
+        root.put("bubbleFontSize", bubbleFontSizeSp.toDouble())
         root.put("bubbleBg", bubbleBgArgb)
         root.put("bubbleTextColor", bubbleTextArgb)
+        root.put("bubbleBorderColor", bubbleBorderArgb)
         root.put("anim", animationType.id)
         root.put("lipSync", audioLipSyncEnabled)
+        root.put("talking", talkingEnabled)
+        root.put("mouthFlap", mouthFlapEnabled)
+        root.put("mouthShape", mouthShapeOverride.id)
+        root.put("mediaUri", mediaUri)
+        root.put("bgStyle", backgroundStyle.id)
+        root.put("audioVol", audioVolume.toDouble())
+        root.put("sceneId", sceneId)
 
         val propsArr = JSONArray()
         attachedProps.filter { it != CartoonPropType.NONE }.distinct().forEach { propsArr.put(it.id) }
@@ -423,6 +620,8 @@ data class CartoonLayerSpec(
                     put("y", kf.posY.toDouble())
                     put("s", kf.scale.toDouble())
                     put("r", kf.rotationDeg.toDouble())
+                    put("o", kf.opacity.toDouble())
+                    put("ease", kf.easing.id)
                 }
             )
         }
@@ -480,6 +679,8 @@ data class CartoonLayerSpec(
                                 posY = obj.optDouble("y", posY.toDouble()).toFloat().coerceIn(0.05f, 0.95f),
                                 scale = obj.optDouble("s", scale.toDouble()).toFloat().coerceIn(0.35f, 2.5f),
                                 rotationDeg = obj.optDouble("r", rotationDeg.toDouble()).toFloat().coerceIn(-180f, 180f),
+                                opacity = obj.optDouble("o", 1.0).toFloat().coerceIn(0f, 1f),
+                                easing = CartoonKeyframeEasing.fromId(obj.optString("ease")),
                             )
                         )
                     }
@@ -496,10 +697,16 @@ data class CartoonLayerSpec(
                     posY = posY.coerceIn(0.05f, 0.95f),
                     scale = scale.coerceIn(0.35f, 2.5f),
                     rotationDeg = rotationDeg.coerceIn(-180f, 180f),
+                    opacity = root.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f),
                     flipHorizontal = flipHorizontalOverride ?: root.optBoolean("flipH", false),
+                    flipVertical = root.optBoolean("flipV", false),
                     zOrder = zOrderOverride ?: root.optInt("zOrder", 0),
                     isLocked = lockedOverride ?: root.optBoolean("locked", false),
+                    isVisible = root.optBoolean("visible", true),
                     characterStyle = charStyle,
+                    hairStyle = CartoonHairStyle.fromId(root.optString("hairStyle")),
+                    faceStyle = CartoonFaceStyle.fromId(root.optString("faceStyle")),
+                    outfitStyle = CartoonOutfitStyle.fromId(root.optString("outfitStyle")),
                     skinColorArgb = root.optLong("skin", charStyle.defaultSkinArgb),
                     shirtColorArgb = root.optLong("shirt", charStyle.defaultShirtArgb),
                     hairColorArgb = root.optLong("hair", charStyle.defaultHairArgb),
@@ -511,18 +718,31 @@ data class CartoonLayerSpec(
                     propAccentArgb = root.optLong("propAccent", CartoonPropType.MEGAPHONE.defaultAccentArgb),
                     bubbleStyle = CartoonBubbleStyle.fromId(root.optString("bubbleStyle")),
                     bubbleText = root.optString("bubbleText", "Hello!"),
+                    bubbleFontId = root.optString("bubbleFontId", "space_grotesk").ifBlank { "space_grotesk" },
+                    bubbleFontSizeSp = root.optDouble("bubbleFontSize", 18.0).toFloat().coerceIn(10f, 48f),
                     bubbleBgArgb = root.optLong("bubbleBg", 0xFFFFFFFFL),
                     bubbleTextArgb = root.optLong("bubbleTextColor", 0xFF0B1224L),
+                    bubbleBorderArgb = root.optLong("bubbleBorderColor", 0xFF141824L),
                     animationType = CartoonAnimationType.fromId(root.optString("anim")),
                     motionKeyframes = motKfs,
                     audioLipSyncEnabled = root.optBoolean("lipSync", false),
+                    talkingEnabled = root.optBoolean("talking", false),
+                    mouthFlapEnabled = root.optBoolean("mouthFlap", true),
+                    mouthShapeOverride = CartoonMouthShape.fromId(root.optString("mouthShape")),
+                    mediaUri = root.optString("mediaUri", ""),
+                    backgroundStyle = CartoonBackgroundStyle.fromId(root.optString("bgStyle")),
+                    audioVolume = root.optDouble("audioVol", 1.0).toFloat().coerceIn(0f, 2f),
+                    sceneId = root.optString("sceneId", "scene_1").ifBlank { "scene_1" },
                 )
             }.getOrNull()
         }
 
-        fun createStarterSceneLayers(sceneDurationMs: Long = 8_000L): List<CartoonLayerSpec> {
+        fun createStarterSceneLayers(
+            sceneDurationMs: Long = 8_000L,
+            sceneId: String = "scene_1",
+        ): List<CartoonLayerSpec> {
             val hero = CartoonLayerSpec(
-                layerId = "starter_hero",
+                layerId = "starter_hero_$sceneId",
                 layerType = CartoonLayerType.CHARACTER,
                 label = "Village Hero",
                 startMs = 0L,
@@ -532,6 +752,9 @@ data class CartoonLayerSpec(
                 scale = 1.05f,
                 zOrder = 1,
                 characterStyle = CartoonCharacterStyle.VILLAGE_HERO,
+                hairStyle = CartoonHairStyle.SHORT_CLASSIC,
+                faceStyle = CartoonFaceStyle.CLASSIC_ROUND,
+                outfitStyle = CartoonOutfitStyle.KURTA_SCARF,
                 skinColorArgb = CartoonCharacterStyle.VILLAGE_HERO.defaultSkinArgb,
                 shirtColorArgb = CartoonCharacterStyle.VILLAGE_HERO.defaultShirtArgb,
                 hairColorArgb = CartoonCharacterStyle.VILLAGE_HERO.defaultHairArgb,
@@ -544,9 +767,12 @@ data class CartoonLayerSpec(
                 attachedProps = listOf(CartoonPropType.MEGAPHONE),
                 animationType = CartoonAnimationType.WAVE_HAND,
                 audioLipSyncEnabled = true,
+                talkingEnabled = true,
+                mouthFlapEnabled = true,
+                sceneId = sceneId,
             )
             val bubble = CartoonLayerSpec(
-                layerId = "starter_bubble",
+                layerId = "starter_bubble_$sceneId",
                 layerType = CartoonLayerType.SPEECH_BUBBLE,
                 label = "Speech Bubble",
                 startMs = 300L,
@@ -557,9 +783,13 @@ data class CartoonLayerSpec(
                 zOrder = 2,
                 bubbleStyle = CartoonBubbleStyle.SPEECH_LEFT,
                 bubbleText = "Welcome to our Cartoon Story!",
+                bubbleFontId = "space_grotesk",
+                bubbleFontSizeSp = 18f,
                 bubbleBgArgb = 0xFFFFFFFFL,
                 bubbleTextArgb = 0xFF0B1224L,
+                bubbleBorderArgb = 0xFF141824L,
                 animationType = CartoonAnimationType.POP_IN_SLIDE_OUT,
+                sceneId = sceneId,
             )
             return listOf(hero, bubble)
         }

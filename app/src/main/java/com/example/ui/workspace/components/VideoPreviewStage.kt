@@ -54,13 +54,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -80,7 +85,9 @@ import com.example.data.local.TimelineTrackItemEntity
 import com.example.data.model.AspectRatioPreset
 import com.example.data.model.CutoutMotionEvaluator
 import com.example.data.model.CutoutMotionPreset
+import com.example.data.model.LayerMaskRenderer
 import com.example.data.model.MediaType
+import com.example.data.model.OverlayBlendMode
 import com.example.data.model.TrackType
 import com.example.data.model.TransitionType
 import com.example.data.model.VideoAdjustments
@@ -125,6 +132,8 @@ fun VideoPreviewStage(
     onToggleLoop: () -> Unit,
     onImportVideos: () -> Unit,
     onImportPhotos: () -> Unit,
+    selectedTrackItemId: Long? = null,
+    onOverlayTransformCommit: ((itemId: Long, posX: Float, posY: Float, scale: Float, rotationDeg: Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var fillCanvas by remember { mutableStateOf(false) }
@@ -204,6 +213,25 @@ fun VideoPreviewStage(
     val flipX = if (activeAdjustments.flipHorizontal) -1f else 1f
     val flipY = if (activeAdjustments.flipVertical) -1f else 1f
 
+    // Evaluate main clip diamond keyframes (Position X/Y, Scale, Rotation, Opacity)
+    val activeClipKeyframes = remember(activeClip?.id, activeClip?.keyframesData) {
+        activeClip?.parsedKeyframes()
+    }
+    val clipKfEval = activeClipKeyframes?.takeIf { !it.isEmpty }?.evaluateAt(
+        timeOffsetMs = snapshot.activeClipOffsetMs.coerceAtLeast(0L),
+        fallbackPosX = 0.5f,
+        fallbackPosY = 0.5f,
+        fallbackScale = 1f,
+        fallbackRotationDeg = activeAdjustments.rotationDegrees,
+        fallbackOpacity = activeAdjustments.opacity,
+    )
+    val clipMask = remember(activeClip?.id, activeClip?.maskData) {
+        activeClip?.parsedMask()
+    }
+    val clipRemoveBg = remember(activeClip?.id, activeClip?.removeBgData) {
+        activeClip?.parsedRemoveBg()
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -279,26 +307,46 @@ fun VideoPreviewStage(
                             .testTag("video_preview_canvas"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        // Video or Photo Base Layer with Crop + 12 Transitions + 3D Perspective + Rotation + Flip + Opacity
+                        // Video or Photo Base Layer with Crop + 12 Transitions + 3D Perspective + Keyframes + Remove BG + Mask
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = (transitionAlpha * activeAdjustments.opacity).coerceIn(0f, 1f)
+                                    val kfOpacity = clipKfEval?.opacity ?: activeAdjustments.opacity
+                                    val kfScale = clipKfEval?.scale ?: 1f
+                                    val kfRotZ = clipKfEval?.rotationDeg ?: activeAdjustments.rotationDegrees
+                                    val kfOffsetX = ((clipKfEval?.posX ?: 0.5f) - 0.5f) * size.width
+                                    val kfOffsetY = ((clipKfEval?.posY ?: 0.5f) - 0.5f) * size.height
+                                    alpha = (transitionAlpha * kfOpacity).coerceIn(0f, 1f)
                                     rotationX = motion3d.rotationX
                                     rotationY = motion3d.rotationY + transitionRotY
-                                    rotationZ = activeAdjustments.rotationDegrees + motion3d.rotationZ + transitionRotZ
+                                    rotationZ = kfRotZ + motion3d.rotationZ + transitionRotZ
                                     cameraDistance = 12f * density
-                                    scaleX = cropScale * transitionScale * motion3d.scaleBoost * flipX
-                                    scaleY = cropScale * transitionScale * motion3d.scaleBoost * flipY
+                                    scaleX = cropScale * transitionScale * motion3d.scaleBoost * kfScale * flipX
+                                    scaleY = cropScale * transitionScale * motion3d.scaleBoost * kfScale * flipY
                                     translationX = ((0.5f - cropCenterX) * size.width * cropScale) +
-                                        ((transitionOffsetXFraction + motion3d.jitterXFraction) * size.width)
+                                        ((transitionOffsetXFraction + motion3d.jitterXFraction) * size.width) +
+                                        kfOffsetX
                                     translationY = ((0.5f - cropCenterY) * size.height * cropScale) +
-                                        (transitionOffsetYFraction * size.height)
+                                        (transitionOffsetYFraction * size.height) +
+                                        kfOffsetY
                                 },
                         ) {
-                            val isVideoActive = activeClip?.mediaType == MediaType.VIDEO.id
-                            if (isVideoActive) {
+                            val showClipRemoveBg = clipRemoveBg != null &&
+                                clipRemoveBg.enabled &&
+                                !clipRemoveBg.previewOriginal &&
+                                clipRemoveBg.processedUri.isNotBlank()
+                            val isVideoActive = activeClip?.mediaType == MediaType.VIDEO.id && !showClipRemoveBg
+                            if (showClipRemoveBg && clipRemoveBg != null) {
+                                AsyncImage(
+                                    model = Uri.parse(clipRemoveBg.processedUri),
+                                    contentDescription = activeClip?.displayName ?: "Cutout clip",
+                                    contentScale = if (fillCanvas) ContentScale.Crop else ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("preview_clip_removebg_image"),
+                                )
+                            } else if (isVideoActive) {
                                 AndroidView(
                                     factory = { ctx ->
                                         (LayoutInflater.from(ctx).inflate(
@@ -356,6 +404,24 @@ fun VideoPreviewStage(
                             }
                         }
 
+                        // Live Main Clip Mask Matte Overlay (Rectangle, Circle/Oval, Split/Linear, Feather, Invert)
+                        if (clipMask != null && clipMask.isActive) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("preview_clip_mask_canvas"),
+                            ) {
+                                drawIntoCanvas { composeCanvas ->
+                                    LayerMaskRenderer.drawClipMaskMatte(
+                                        canvas = composeCanvas.nativeCanvas,
+                                        width = size.width,
+                                        height = size.height,
+                                        mask = clipMask,
+                                    )
+                                }
+                            }
+                        }
+
                         // Phase 7 Live Effects, Filter Vignettes & Transition Overlays
                         VideoFxOverlayLayer(
                             filterId = activeFilterId,
@@ -367,60 +433,140 @@ fun VideoPreviewStage(
                             transitionProgress = transP,
                         )
 
-                        // Active Overlay & Reel Cutout Media Track Items (non-cartoon)
-                        val activeOverlays = activeTrackItems.filter {
-                            it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer
-                        }
+                        // Active Overlay & Reel Cutout Media Track Items (sorted by zOrder, with Keyframes, Blend Mode, Mask, Remove BG & Interactive Gestures)
+                        val activeOverlays = activeTrackItems
+                            .filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer }
+                            .sortedBy { it.zOrder }
                         if (activeOverlays.isNotEmpty()) {
                             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                 val stageW = maxWidth
                                 val stageH = maxHeight
                                 activeOverlays.forEach { overlay ->
-                                    if (overlay.isReelCutout) {
+                                    val localMs = (snapshot.positionMs - overlay.startMs).coerceAtLeast(0L)
+                                    val kfEval = overlay.parsedKeyframes().evaluateAt(
+                                        timeOffsetMs = localMs,
+                                        fallbackPosX = overlay.posX,
+                                        fallbackPosY = overlay.posY,
+                                        fallbackScale = overlay.scale,
+                                        fallbackRotationDeg = overlay.rotationDegrees,
+                                        fallbackOpacity = overlay.opacity,
+                                    )
+                                    val maskSpec = overlay.parsedMask()
+                                    val blendMode = overlay.parsedBlendMode()
+                                    val displayUri = overlay.effectiveOverlayDisplayUri()
+                                    val isSelectedOverlay = selectedTrackItemId == overlay.id
+
+                                    var livePosX by remember(overlay.id, kfEval.posX) { mutableFloatStateOf(kfEval.posX) }
+                                    var livePosY by remember(overlay.id, kfEval.posY) { mutableFloatStateOf(kfEval.posY) }
+                                    var liveScale by remember(overlay.id, kfEval.scale) { mutableFloatStateOf(kfEval.scale) }
+                                    var liveRot by remember(overlay.id, kfEval.rotationDeg) { mutableFloatStateOf(kfEval.rotationDeg) }
+
+                                    val cutoutAnim = if (overlay.isReelCutout) {
                                         val motion = CutoutMotionPreset.fromId(overlay.cutoutMotionId)
-                                        val anim = CutoutMotionEvaluator.evaluate(
+                                        CutoutMotionEvaluator.evaluate(
                                             motion = motion,
-                                            elapsedMs = (snapshot.positionMs - overlay.startMs).coerceAtLeast(0L),
+                                            elapsedMs = localMs,
                                             durationMs = overlay.durationMs.coerceAtLeast(300L),
                                         )
-                                        val baseHeight = (stageH * 0.72f * overlay.scale.coerceIn(0.35f, 2.2f))
-                                        val baseWidth = (stageW * 0.72f * overlay.scale.coerceIn(0.35f, 2.2f))
+                                    } else null
+
+                                    val baseFraction = if (overlay.isReelCutout) 0.72f else 0.56f
+                                    val effectiveScale = (liveScale * (cutoutAnim?.scaleMultiplier ?: 1f)).coerceIn(0.25f, 2.8f)
+                                    val boxW = stageW * baseFraction
+                                    val boxH = stageH * baseFraction
+                                    val effectiveAlpha = (kfEval.opacity * (cutoutAnim?.alpha ?: 1f)).coerceIn(0f, 1f)
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                alpha = effectiveAlpha
+                                                scaleX = effectiveScale
+                                                scaleY = effectiveScale
+                                                rotationZ = liveRot + (cutoutAnim?.extraRotationDeg ?: 0f)
+                                                translationX = ((livePosX - 0.5f) + (cutoutAnim?.offsetXFraction ?: 0f)) * size.width
+                                                translationY = ((livePosY - 0.5f) + (cutoutAnim?.offsetYFraction ?: 0f)) * size.height
+                                                compositingStrategy = if (maskSpec.isActive || blendMode != OverlayBlendMode.NORMAL) {
+                                                    CompositingStrategy.Offscreen
+                                                } else {
+                                                    CompositingStrategy.Auto
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxSize()
-                                                .graphicsLayer {
-                                                    alpha = anim.alpha.coerceIn(0f, 1f)
-                                                    scaleX = anim.scaleMultiplier
-                                                    scaleY = anim.scaleMultiplier
-                                                    rotationZ = overlay.rotationDegrees + anim.extraRotationDeg
-                                                    translationX = ((overlay.posX - 0.5f) + anim.offsetXFraction) * size.width
-                                                    translationY = ((overlay.posY - 0.5f) + anim.offsetYFraction) * size.height
-                                                },
-                                            contentAlignment = Alignment.Center,
+                                                .size(width = boxW, height = boxH)
+                                                .then(
+                                                    if (isSelectedOverlay && onOverlayTransformCommit != null) {
+                                                        Modifier
+                                                            .border(1.5.dp, ProGold, RoundedCornerShape(8.dp))
+                                                            .pointerInput(overlay.id) {
+                                                                detectTransformGestures { _, pan, zoom, rotationChange ->
+                                                                    val sw = size.width.coerceAtLeast(1).toFloat()
+                                                                    val sh = size.height.coerceAtLeast(1).toFloat()
+                                                                    livePosX = (livePosX + pan.x / (sw * 1.4f)).coerceIn(0.05f, 0.95f)
+                                                                    livePosY = (livePosY + pan.y / (sh * 1.4f)).coerceIn(0.05f, 0.95f)
+                                                                    liveScale = (liveScale * zoom).coerceIn(0.25f, 2.5f)
+                                                                    liveRot = (liveRot + rotationChange).coerceIn(-180f, 180f)
+                                                                    onOverlayTransformCommit(
+                                                                        overlay.id,
+                                                                        livePosX,
+                                                                        livePosY,
+                                                                        liveScale,
+                                                                        liveRot,
+                                                                    )
+                                                                }
+                                                            }
+                                                    } else Modifier
+                                                )
+                                                .drawWithContent {
+                                                    if (blendMode != OverlayBlendMode.NORMAL) {
+                                                        drawIntoCanvas { composeCanvas ->
+                                                            val blendPaint = androidx.compose.ui.graphics.Paint().apply {
+                                                                this.blendMode = blendMode.toComposeBlendMode()
+                                                            }
+                                                            composeCanvas.saveLayer(
+                                                                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                                                blendPaint,
+                                                            )
+                                                            drawContent()
+                                                            if (maskSpec.isActive) {
+                                                                LayerMaskRenderer.applyAlphaMaskToLayer(
+                                                                    canvas = composeCanvas.nativeCanvas,
+                                                                    width = size.width,
+                                                                    height = size.height,
+                                                                    mask = maskSpec,
+                                                                )
+                                                            }
+                                                            composeCanvas.restore()
+                                                        }
+                                                    } else {
+                                                        drawContent()
+                                                        if (maskSpec.isActive) {
+                                                            drawIntoCanvas { composeCanvas ->
+                                                                LayerMaskRenderer.applyAlphaMaskToLayer(
+                                                                    canvas = composeCanvas.nativeCanvas,
+                                                                    width = size.width,
+                                                                    height = size.height,
+                                                                    mask = maskSpec,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .testTag(
+                                                    if (overlay.isReelCutout) "preview_reel_cutout_${overlay.id}"
+                                                    else "preview_overlay_${overlay.id}"
+                                                ),
                                         ) {
                                             AsyncImage(
-                                                model = Uri.parse(overlay.content),
+                                                model = Uri.parse(displayUri),
                                                 contentDescription = overlay.label,
-                                                contentScale = ContentScale.Fit,
+                                                contentScale = if (overlay.isReelCutout || overlay.hasRemoveBg) ContentScale.Fit else ContentScale.Crop,
                                                 modifier = Modifier
-                                                    .size(width = baseWidth, height = baseHeight)
-                                                    .testTag("preview_reel_cutout_${overlay.id}"),
-                                            )
-                                        }
-                                    } else {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(10.dp)
-                                                .size(width = 64.dp, height = 48.dp),
-                                        ) {
-                                            AsyncImage(
-                                                model = Uri.parse(overlay.content),
-                                                contentDescription = overlay.label,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(if (overlay.isReelCutout || overlay.hasRemoveBg) 0.dp else 8.dp)),
                                             )
                                         }
                                     }
@@ -436,6 +582,7 @@ fun VideoPreviewStage(
                                 .sortedBy { it.zOrder }
                         }
                         if (activeCartoonSpecs.isNotEmpty()) {
+                            val cartoonContext = androidx.compose.ui.platform.LocalContext.current
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -452,8 +599,40 @@ fun VideoPreviewStage(
                                             globalTimeMs = snapshot.positionMs,
                                             audioItems = audioTrackItems,
                                             isSelected = false,
+                                            context = cartoonContext,
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        // Active 3D Animation System Layers (3D Models, Keyframes, Orbit/Zoom/Follow Camera & Lighting)
+                        val activeThreeDSpecs = remember(activeTrackItems) {
+                            activeTrackItems
+                                .filter { it.isThreeDLayer }
+                                .mapNotNull { it.parsedThreeDSpec() }
+                                .sortedBy { it.zOrder }
+                        }
+                        if (activeThreeDSpecs.isNotEmpty()) {
+                            val previewContext = androidx.compose.ui.platform.LocalContext.current
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("preview_threed_layers_canvas"),
+                            ) {
+                                drawIntoCanvas { composeCanvas ->
+                                    val primaryCfg = activeThreeDSpecs.first().sceneConfig
+                                    com.example.threed.ThreeDRenderer.drawThreeDScene(
+                                        canvas = composeCanvas.nativeCanvas,
+                                        width = size.width,
+                                        height = size.height,
+                                        layers = activeThreeDSpecs,
+                                        sceneConfig = primaryCfg,
+                                        globalTimeMs = snapshot.positionMs,
+                                        context = previewContext,
+                                        selectedLayerId = null,
+                                        drawBackdrop = primaryCfg.showBackdrop,
+                                    )
                                 }
                             }
                         }

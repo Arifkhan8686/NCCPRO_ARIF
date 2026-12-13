@@ -81,6 +81,9 @@
 
     <!-- Settings -->
     <string name="settings_screen_title">Studio Settings</string>
+    <string name="settings_section_appearance">Appearance &amp; Theme</string>
+    <string name="settings_theme_mode_label">Theme Mode</string>
+    <string name="settings_accent_color_label">Accent Color</string>
     <string name="settings_section_defaults">Project Defaults</string>
     <string name="settings_section_workflow">Editing &amp; Recovery</string>
     <string name="settings_section_device">Hardware &amp; Storage</string>

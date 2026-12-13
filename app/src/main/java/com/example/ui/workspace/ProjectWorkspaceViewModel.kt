@@ -829,6 +829,191 @@ class ProjectWorkspaceViewModel(
         }
     }
 
+    // --- Essential Editing Tools: Overlay, Mask, Keyframes, Remove BG ---
+
+    fun updateOverlayProperties(
+        itemId: Long,
+        posX: Float,
+        posY: Float,
+        scale: Float,
+        rotationDegrees: Float,
+        opacity: Float,
+        blendMode: com.example.data.model.OverlayBlendMode,
+        startMs: Long,
+        durationMs: Long,
+        feedback: String = "Overlay updated",
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateOverlayTrackProperties(
+                projectId = projectId,
+                itemId = itemId,
+                posX = posX,
+                posY = posY,
+                scale = scale,
+                rotationDegrees = rotationDegrees,
+                opacity = opacity,
+                blendMode = blendMode,
+                startMs = startMs,
+                durationMs = durationMs,
+            )
+            if (feedback.isNotBlank()) {
+                importFeedbackFlow.value = feedback
+            }
+        }
+    }
+
+    fun reorderOverlayLayer(itemId: Long, bringForward: Boolean) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.reorderTrackItemZOrder(projectId, itemId, bringForward)
+            importFeedbackFlow.value = if (bringForward) "Brought overlay forward" else "Sent overlay backward"
+        }
+    }
+
+    fun duplicateTrackItemById(itemId: Long) {
+        timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(itemId))
+        duplicateSelected()
+    }
+
+    fun deleteTrackItemById(itemId: Long) {
+        timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(itemId))
+        deleteSelected()
+    }
+
+    fun applyMaskToTarget(
+        clipId: Long?,
+        trackItemId: Long?,
+        mask: com.example.data.model.LayerMaskSpec,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            when {
+                trackItemId != null -> projectRepository.updateTrackItemMask(projectId, trackItemId, mask)
+                clipId != null -> projectRepository.updateClipMask(projectId, clipId, mask)
+            }
+            importFeedbackFlow.value = if (mask.isActive) {
+                "Mask applied · ${mask.shape.label}${if (mask.inverted) " (Inverted)" else ""}"
+            } else {
+                "Mask removed"
+            }
+        }
+    }
+
+    fun updateKeyframesForTarget(
+        clipId: Long?,
+        trackItemId: Long?,
+        track: com.example.data.model.LayerKeyframeTrack,
+        feedback: String? = null,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            when {
+                trackItemId != null -> projectRepository.updateTrackItemKeyframes(projectId, trackItemId, track)
+                clipId != null -> projectRepository.updateClipKeyframes(projectId, clipId, track)
+            }
+            if (!feedback.isNullOrBlank()) {
+                importFeedbackFlow.value = feedback
+            }
+        }
+    }
+
+    fun toggleQuickKeyframeAtPlayhead(
+        activeClip: com.example.data.local.MediaClipEntity?,
+        selectedTrackItem: com.example.data.local.TimelineTrackItemEntity?,
+        playheadMs: Long,
+        activeClipOffsetMs: Long,
+    ) {
+        viewModelScope.launch {
+            if (selectedTrackItem != null && selectedTrackItem.trackType != TrackType.AUDIO.id) {
+                val localOffset = (playheadMs - selectedTrackItem.startMs).coerceIn(0L, selectedTrackItem.durationMs)
+                val currentTrack = selectedTrackItem.parsedKeyframes()
+                val nextTrack = if (currentTrack.hasKeyframeNear(localOffset)) {
+                    currentTrack.deleteNear(localOffset)
+                } else {
+                    val eval = currentTrack.evaluateAt(
+                        timeOffsetMs = localOffset,
+                        fallbackPosX = selectedTrackItem.posX,
+                        fallbackPosY = selectedTrackItem.posY,
+                        fallbackScale = selectedTrackItem.scale,
+                        fallbackRotationDeg = selectedTrackItem.rotationDegrees,
+                        fallbackOpacity = selectedTrackItem.opacity,
+                    )
+                    currentTrack.upsertAt(localOffset, eval.posX, eval.posY, eval.scale, eval.rotationDeg, eval.opacity)
+                }
+                checkpointForUndo()
+                projectRepository.updateTrackItemKeyframes(projectId, selectedTrackItem.id, nextTrack)
+                importFeedbackFlow.value = if (nextTrack.size > currentTrack.size) {
+                    "Added keyframe (${nextTrack.size}) on ${selectedTrackItem.label}"
+                } else {
+                    "Removed keyframe on ${selectedTrackItem.label}"
+                }
+            } else if (activeClip != null) {
+                val localOffset = activeClipOffsetMs.coerceIn(0L, activeClip.durationMs)
+                val currentTrack = activeClip.parsedKeyframes()
+                val nextTrack = if (currentTrack.hasKeyframeNear(localOffset)) {
+                    currentTrack.deleteNear(localOffset)
+                } else {
+                    val eval = currentTrack.evaluateAt(
+                        timeOffsetMs = localOffset,
+                        fallbackPosX = 0.5f,
+                        fallbackPosY = 0.5f,
+                        fallbackScale = 1f,
+                        fallbackRotationDeg = activeClip.editRotationDegrees,
+                        fallbackOpacity = activeClip.opacity,
+                    )
+                    currentTrack.upsertAt(localOffset, eval.posX, eval.posY, eval.scale, eval.rotationDeg, eval.opacity)
+                }
+                checkpointForUndo()
+                projectRepository.updateClipKeyframes(projectId, activeClip.id, nextTrack)
+                importFeedbackFlow.value = if (nextTrack.size > currentTrack.size) {
+                    "Added keyframe (${nextTrack.size}) on ${activeClip.displayName}"
+                } else {
+                    "Removed keyframe on ${activeClip.displayName}"
+                }
+            }
+        }
+    }
+
+    fun commitRemoveBg(
+        clipId: Long?,
+        trackItemId: Long?,
+        processedBitmap: android.graphics.Bitmap?,
+        config: com.example.data.model.RemoveBgConfig,
+    ) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                val savedUri = if (config.enabled && processedBitmap != null) {
+                    val pngFile = com.example.media.cutout.ReelCutoutEngine.saveCutoutPng(
+                        context = appContext,
+                        projectId = projectId,
+                        styledCutout = processedBitmap,
+                        styleId = "removebg",
+                    )
+                    Uri.fromFile(pngFile).toString()
+                } else {
+                    config.processedUri
+                }
+                val finalConfig = config.copy(processedUri = if (config.enabled) savedUri else "")
+                checkpointForUndo()
+                when {
+                    trackItemId != null -> projectRepository.updateTrackItemRemoveBg(projectId, trackItemId, finalConfig)
+                    clipId != null -> projectRepository.updateClipRemoveBg(projectId, clipId, finalConfig)
+                }
+                importFeedbackFlow.value = if (finalConfig.enabled) {
+                    "Background removed (${if (finalConfig.usedMlKit) "ML Kit AI" else "Smart Alpha Mask"})"
+                } else {
+                    "Restored original background"
+                }
+            } catch (t: Throwable) {
+                importFeedbackFlow.value = "Remove BG failed: ${t.message ?: "error"}"
+            } finally {
+                isImportingFlow.value = false
+            }
+        }
+    }
+
     fun addCaptionCues(
         cues: List<com.example.media.captions.TimedCaptionCue>,
         preset: com.example.data.model.SubtitleStylePreset,

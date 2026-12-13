@@ -13,6 +13,8 @@ import com.example.data.model.AspectRatioPreset
 import com.example.media.export.OutroAnimationStyle
 import com.example.media.export.OutroBackgroundStyle
 import com.example.media.export.OutroConfig
+import com.example.ui.theme.AppAccentColor
+import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -21,6 +23,8 @@ private val Context.studioSettingsDataStore: DataStore<Preferences> by preferenc
 )
 
 data class StudioPreferences(
+    val themeMode: AppThemeMode = AppThemeMode.DARK_NAVY,
+    val accentColor: AppAccentColor = AppAccentColor.GOLD,
     val defaultAspectRatio: AspectRatioPreset = AspectRatioPreset.RATIO_9_16,
     val defaultResolution: ExportResolution = ExportResolution.FHD_1080P,
     val defaultFps: Int = 30,
@@ -33,6 +37,8 @@ data class StudioPreferences(
 class UserPreferencesDataStore(private val context: Context) {
 
     private object Keys {
+        val THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val ACCENT_COLOR = stringPreferencesKey("app_accent_color")
         val DEFAULT_RATIO = stringPreferencesKey("default_aspect_ratio")
         val DEFAULT_RESOLUTION = stringPreferencesKey("default_resolution")
         val DEFAULT_FPS = intPreferencesKey("default_fps")
@@ -51,6 +57,8 @@ class UserPreferencesDataStore(private val context: Context) {
 
     val preferencesFlow: Flow<StudioPreferences> = context.studioSettingsDataStore.data.map { prefs ->
         StudioPreferences(
+            themeMode = AppThemeMode.fromId(prefs[Keys.THEME_MODE]),
+            accentColor = AppAccentColor.fromId(prefs[Keys.ACCENT_COLOR]),
             defaultAspectRatio = AspectRatioPreset.fromId(
                 prefs[Keys.DEFAULT_RATIO] ?: AspectRatioPreset.RATIO_9_16.id
             ),
@@ -74,6 +82,14 @@ class UserPreferencesDataStore(private val context: Context) {
                 ),
             ),
         )
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.studioSettingsDataStore.edit { it[Keys.THEME_MODE] = mode.id }
+    }
+
+    suspend fun setAccentColor(accent: AppAccentColor) {
+        context.studioSettingsDataStore.edit { it[Keys.ACCENT_COLOR] = accent.id }
     }
 
     suspend fun setDefaultAspectRatio(ratio: AspectRatioPreset) {

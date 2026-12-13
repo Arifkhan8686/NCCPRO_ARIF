@@ -159,9 +159,8 @@ class VideoRenderer(private val context: Context) {
         }
         val cleanSourceClips = orderedClips.filterNot { it.uri.contains("outro_carrier_") }
         val mainClipsDurationMs = cleanSourceClips.sumOf { it.durationMs.coerceAtLeast(300L) }
-        val outroConfig = enforcedSettings.outroConfig.enforced()
         val outroDurationMs = OutroConfig.MANDATORY_DURATION_MS
-        val effectiveDurationMs = max(mainClipsDurationMs, input.totalDurationMs.coerceAtLeast(500L)) + outroDurationMs
+        val effectiveDurationMs = mainClipsDurationMs.coerceAtLeast(500L) + outroDurationMs
 
         var mixedStemFile: File? = null
         if (secondaryAudioItems.isNotEmpty()) {
@@ -638,6 +637,9 @@ class VideoRenderer(private val context: Context) {
     ): Composition {
         // Anti-duplication guard: filter out any accidental carrier URI and append exactly 1 mandatory 3s outro
         val cleanSourceClips = orderedClips.filterNot { it.uri.contains("outro_carrier_") }
+        val hasPrimaryAudio = cleanSourceClips.any {
+            it.mediaType != MediaType.PHOTO.id && it.hasAudio && !it.isMuted
+        }
 
         val videoItems = cleanSourceClips.mapIndexed { index, clip ->
             buildEditedClipItem(
@@ -645,10 +647,14 @@ class VideoRenderer(private val context: Context) {
                 clipIndex = index,
                 targetFps = settings.fps,
                 isSafeFallback = isSafeFallback,
+                forceSilentAudioForImages = hasPrimaryAudio,
             )
         }.toMutableList()
 
-        // Always append mandatory 3s (3000ms) NCC PRO branded outro at the end of every exported video
+        // Always append mandatory 3s (3000ms) NCC PRO / ARIF SKP branded outro at the end of every exported video.
+        // When the main sequence contains audio clips, keep removeAudio=false with explicit durationUs=3_000_000L
+        // so Media3 SequenceAssetLoader synthesizes 3000ms of clean PCM silence, keeping audio & video EOS
+        // strictly locked without A/V drift or track-mismatch errors.
         val mandatoryOutroMs = OutroConfig.MANDATORY_DURATION_MS
         if (outroCarrierFile != null && outroCarrierFile.exists()) {
             val outroMediaItem = MediaItem.Builder()
@@ -658,7 +664,7 @@ class VideoRenderer(private val context: Context) {
             val outroEditedItem = EditedMediaItem.Builder(outroMediaItem)
                 .setFrameRate(settings.fps)
                 .setDurationUs(mandatoryOutroMs * 1_000L)
-                .setRemoveAudio(true)
+                .setRemoveAudio(!hasPrimaryAudio)
                 .build()
             videoItems.add(outroEditedItem)
         }
@@ -708,6 +714,7 @@ class VideoRenderer(private val context: Context) {
         clipIndex: Int,
         targetFps: Int,
         isSafeFallback: Boolean = false,
+        forceSilentAudioForImages: Boolean = false,
     ): EditedMediaItem {
         val isPhoto = clip.mediaType == MediaType.PHOTO.id
         val videoEffects = mutableListOf<Effect>()
@@ -745,10 +752,12 @@ class VideoRenderer(private val context: Context) {
             videoEffects.addAll(VideoEffectBuilder.buildMedia3Effects(clip))
         }
 
-        // 4. Keyframe Transition Motion, 3D Effects & Photo Ken Burns
+        // 4. Keyframe Transition Motion, Clip Diamond Keyframes, 3D Effects & Photo Ken Burns
         val transition = if (clipIndex > 0) TransitionType.fromId(clip.transitionType) else TransitionType.NONE
+        val clipKeyframes = clip.parsedKeyframes()
         val needsMotion = !isSafeFallback && (
             transition != TransitionType.NONE ||
+                !clipKeyframes.isEmpty ||
                 clip.effectId == "3d_orbit" ||
                 clip.effectId == "3d_cube_swing" ||
                 isPhoto
@@ -762,6 +771,8 @@ class VideoRenderer(private val context: Context) {
                     effectIntensity = clip.effectIntensity,
                     isPhoto = isPhoto,
                     clipDurationMs = clip.durationMs.coerceAtLeast(500L),
+                    keyframes = clipKeyframes,
+                    baseRotationDeg = clip.editRotationDegrees,
                 )
             )
         }
@@ -804,12 +815,19 @@ class VideoRenderer(private val context: Context) {
             }
         }
 
+        val removeAudioForItem = if (isPhoto) {
+            !forceSilentAudioForImages
+        } else {
+            !includeAudio
+        }
         val editedBuilder = EditedMediaItem.Builder(mediaItemBuilder.build())
             .setEffects(Effects(audioProcessors, videoEffects))
-            .setRemoveAudio(!includeAudio)
+            .setRemoveAudio(removeAudioForItem)
 
         if (isPhoto) {
+            val photoDurationMs = clip.durationMs.coerceAtLeast(500L)
             editedBuilder.setFrameRate(targetFps)
+            editedBuilder.setDurationUs(photoDurationMs * 1_000L)
         }
 
         return editedBuilder.build()
@@ -902,11 +920,37 @@ private class ClipMotionMatrixEffect(
     private val effectIntensity: Float,
     private val isPhoto: Boolean,
     private val clipDurationMs: Long,
+    private val keyframes: com.example.data.model.LayerKeyframeTrack = com.example.data.model.LayerKeyframeTrack.EMPTY,
+    private val baseRotationDeg: Float = 0f,
 ) : MatrixTransformation {
 
     override fun getMatrix(presentationTimeUs: Long): Matrix {
         val matrix = Matrix()
         val timeMs = (presentationTimeUs / 1_000L).coerceAtLeast(0L)
+
+        // 0. User Diamond Keyframes (Position X/Y, Scale, Rotation)
+        if (!keyframes.isEmpty) {
+            val eval = keyframes.evaluateAt(
+                timeOffsetMs = timeMs,
+                fallbackPosX = 0.5f,
+                fallbackPosY = 0.5f,
+                fallbackScale = 1f,
+                fallbackRotationDeg = baseRotationDeg,
+                fallbackOpacity = 1f,
+            )
+            if (abs(eval.scale - 1f) > 0.002f) {
+                matrix.postScale(eval.scale, eval.scale)
+            }
+            val deltaRot = eval.rotationDeg - baseRotationDeg
+            if (abs(deltaRot) > 0.1f) {
+                matrix.postRotate(-deltaRot)
+            }
+            val ndcTx = (eval.posX - 0.5f) * 2f
+            val ndcTy = -(eval.posY - 0.5f) * 2f
+            if (abs(ndcTx) > 0.002f || abs(ndcTy) > 0.002f) {
+                matrix.postTranslate(ndcTx, ndcTy)
+            }
+        }
 
         // 1. Entry transition keyframe animation
         if (transition != TransitionType.NONE && timeMs < transitionDurationMs) {
@@ -1297,6 +1341,7 @@ private class TimelineCompositeOverlay private constructor(
     private val visualTrackItems: List<TimelineTrackItemEntity>,
     private val audioTrackItems: List<TimelineTrackItemEntity>,
     private val preloadedOverlayBitmaps: Map<Long, Bitmap>,
+    private val preloadedClipRemoveBgBitmaps: Map<Long, Bitmap>,
     private val preloadedTypefaces: Map<String, Typeface>,
     private val outroStartMs: Long,
     private val outroConfig: OutroConfig,
@@ -1367,7 +1412,10 @@ private class TimelineCompositeOverlay private constructor(
                 (timeMs - activeClipWin.startMs) < activeClipWin.clip.transitionDurationMs) ||
                 activeClipWin.clip.effectId != "none" ||
                 StudioEffectsCatalog.filterById(activeClipWin.clip.filterId).vignetteStrength > 0.01f ||
-                activeClipWin.clip.opacity < 0.98f
+                activeClipWin.clip.opacity < 0.98f ||
+                activeClipWin.clip.hasMask ||
+                activeClipWin.clip.hasKeyframes ||
+                activeClipWin.clip.hasRemoveBg
             )
 
         if (activeItems.isEmpty() && !needsClipPass) {
@@ -1380,15 +1428,18 @@ private class TimelineCompositeOverlay private constructor(
 
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
 
-        // 1. Clip FX, Opacity & Visual Transition overlays
+        // 1. Clip FX, Remove BG, Mask, Keyframe Opacity & Visual Transition overlays
         if (activeClipWin != null && needsClipPass) {
             drawClipEffectsAndTransitions(canvas, activeClipWin, timeMs)
         }
 
-        // 2. Picture-in-Picture & Reel Cutout Overlays (non-cartoon)
-        activeItems.filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer }.forEach { item ->
-            drawImageOverlay(canvas, item, timeMs)
-        }
+        // 2. Picture-in-Picture & Reel Cutout Overlays (sorted by zOrder, non-cartoon, non-3D)
+        activeItems
+            .filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer }
+            .sortedBy { it.zOrder }
+            .forEach { item ->
+                drawImageOverlay(canvas, item, timeMs)
+            }
 
         // 2b. Cartoon Video Maker Animated Layers (Characters, Props, Speech Bubbles sorted by zOrder with AUD Lip-Sync)
         val activeCartoonSpecs = activeItems
@@ -1404,6 +1455,26 @@ private class TimelineCompositeOverlay private constructor(
                 globalTimeMs = timeMs,
                 audioItems = audioTrackItems,
                 isSelected = false,
+            )
+        }
+
+        // 2c. 3D Animation System Layers (3D Models, Keyframes, Camera Orbit/Zoom/Follow & Lighting)
+        val activeThreeDSpecs = activeItems
+            .filter { it.isThreeDLayer }
+            .mapNotNull { it.parsedThreeDSpec() }
+            .sortedBy { it.zOrder }
+        if (activeThreeDSpecs.isNotEmpty()) {
+            val primaryCfg = activeThreeDSpecs.first().sceneConfig
+            com.example.threed.ThreeDRenderer.drawThreeDScene(
+                canvas = canvas,
+                width = overlayWidth.toFloat(),
+                height = overlayHeight.toFloat(),
+                layers = activeThreeDSpecs,
+                sceneConfig = primaryCfg,
+                globalTimeMs = timeMs,
+                context = null,
+                selectedLayerId = null,
+                drawBackdrop = primaryCfg.showBackdrop,
             )
         }
 
@@ -1431,6 +1502,9 @@ private class TimelineCompositeOverlay private constructor(
             preloadedOverlayBitmaps.values.forEach { bmp ->
                 runCatching { if (!bmp.isRecycled) bmp.recycle() }
             }
+            preloadedClipRemoveBgBitmaps.values.forEach { bmp ->
+                runCatching { if (!bmp.isRecycled) bmp.recycle() }
+            }
         }
     }
 
@@ -1444,12 +1518,42 @@ private class TimelineCompositeOverlay private constructor(
         val clip = win.clip
         val localMs = (timeMs - win.startMs).coerceAtLeast(0L)
 
-        // Clip opacity dim
-        if (clip.opacity < 0.98f) {
-            val dimAlpha = ((1f - clip.opacity.coerceIn(0f, 1f)) * 255f).roundToInt()
+        // Main clip Remove BG subject replacement pass (renders isolated PNG over clean black matte)
+        val removeBgBmp = preloadedClipRemoveBgBitmaps[clip.id]
+        if (removeBgBmp != null && !removeBgBmp.isRecycled && clip.hasRemoveBg) {
+            canvas.drawColor(Color.BLACK)
+            val aspect = removeBgBmp.width.toFloat() / removeBgBmp.height.coerceAtLeast(1).toFloat()
+            val canvasAspect = w / h.coerceAtLeast(1f)
+            val dstW = if (aspect > canvasAspect) w else h * aspect
+            val dstH = if (aspect > canvasAspect) w / aspect else h
+            val dst = RectF((w - dstW) / 2f, (h - dstH) / 2f, (w + dstW) / 2f, (h + dstH) / 2f)
+            canvas.drawBitmap(removeBgBmp, null, dst, bitmapPaint)
+        }
+
+        // Clip opacity dim (respecting diamond keyframe opacity animation when present)
+        val effectiveOpacity = if (clip.hasKeyframes) {
+            clip.parsedKeyframes().evaluateAt(
+                timeOffsetMs = localMs,
+                fallbackOpacity = clip.opacity,
+            ).opacity
+        } else {
+            clip.opacity
+        }
+        if (effectiveOpacity < 0.98f) {
+            val dimAlpha = ((1f - effectiveOpacity.coerceIn(0f, 1f)) * 255f).roundToInt()
             fillPaint.shader = null
             fillPaint.color = Color.argb(dimAlpha, 0, 0, 0)
             canvas.drawRect(0f, 0f, w, h, fillPaint)
+        }
+
+        // Main clip interactive Mask matte pass (Rectangle, Circle/Oval, Split/Linear, Feather, Invert)
+        if (clip.hasMask) {
+            com.example.data.model.LayerMaskRenderer.drawClipMaskMatte(
+                canvas = canvas,
+                width = w,
+                height = h,
+                mask = clip.parsedMask(),
+            )
         }
 
         // Filter vignette
@@ -1555,58 +1659,98 @@ private class TimelineCompositeOverlay private constructor(
         val bmp = preloadedOverlayBitmaps[item.id] ?: return
         if (bmp.isRecycled) return
 
+        val localMs = (timeMs - item.startMs).coerceAtLeast(0L)
+        val kfEval = item.parsedKeyframes().evaluateAt(
+            timeOffsetMs = localMs,
+            fallbackPosX = item.posX,
+            fallbackPosY = item.posY,
+            fallbackScale = item.scale,
+            fallbackRotationDeg = item.rotationDegrees,
+            fallbackOpacity = item.opacity,
+        )
+
         val isCutout = item.isReelCutout
         val cutoutAnim = if (isCutout) {
             com.example.data.model.CutoutMotionEvaluator.evaluate(
                 motion = com.example.data.model.CutoutMotionPreset.fromId(item.cutoutMotionId),
-                elapsedMs = (timeMs - item.startMs).coerceAtLeast(0L),
+                elapsedMs = localMs,
                 durationMs = item.durationMs.coerceAtLeast(300L),
             )
         } else {
             null
         }
 
-        val cx = overlayWidth * (item.posX.coerceIn(0.05f, 0.95f) + (cutoutAnim?.offsetXFraction ?: 0f))
-        val cy = overlayHeight * (item.posY.coerceIn(0.05f, 0.95f) + (cutoutAnim?.offsetYFraction ?: 0f))
-        val sizeRatio = if (isCutout) 0.72f else 0.38f
+        val cx = overlayWidth * (kfEval.posX.coerceIn(0.05f, 0.95f) + (cutoutAnim?.offsetXFraction ?: 0f))
+        val cy = overlayHeight * (kfEval.posY.coerceIn(0.05f, 0.95f) + (cutoutAnim?.offsetYFraction ?: 0f))
+        val sizeRatio = if (isCutout) 0.72f else 0.50f
         val baseSpan = min(overlayWidth, overlayHeight) * sizeRatio *
-            item.scale.coerceIn(0.25f, 2.8f) *
+            kfEval.scale.coerceIn(0.25f, 2.8f) *
             (cutoutAnim?.scaleMultiplier ?: 1f)
         val aspect = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
         val drawW = if (aspect >= 1f) baseSpan else baseSpan * aspect
         val drawH = if (aspect >= 1f) baseSpan / aspect else baseSpan
 
-        val prevAlpha = bitmapPaint.alpha
-        bitmapPaint.alpha = ((cutoutAnim?.alpha ?: 1f) * 255f).roundToInt().coerceIn(0, 255)
+        val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = (kfEval.opacity * (cutoutAnim?.alpha ?: 1f) * 255f).roundToInt().coerceIn(0, 255)
+            item.parsedBlendMode().applyToAndroidPaint(this)
+        }
 
+        val maskSpec = item.parsedMask()
         canvas.save()
         canvas.translate(cx, cy)
-        val totalRotation = item.rotationDegrees + (cutoutAnim?.extraRotationDeg ?: 0f)
+        val totalRotation = kfEval.rotationDeg + (cutoutAnim?.extraRotationDeg ?: 0f)
         if (abs(totalRotation) > 0.1f) {
             canvas.rotate(totalRotation)
         }
-        val dst = RectF(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
-        canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+
+        if (maskSpec.isActive) {
+            // Isolate into a local offscreen layer, draw bitmap, then punch/apply feathered alpha mask
+            val layerBounds = RectF(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
+            val saveCount = canvas.saveLayer(layerBounds, layerPaint)
+            val opaquePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(bmp, null, layerBounds, opaquePaint)
+            canvas.save()
+            canvas.translate(-drawW / 2f, -drawH / 2f)
+            com.example.data.model.LayerMaskRenderer.applyAlphaMaskToLayer(
+                canvas = canvas,
+                width = drawW,
+                height = drawH,
+                mask = maskSpec,
+            )
+            canvas.restore()
+            canvas.restoreToCount(saveCount)
+        } else {
+            val dst = RectF(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
+            canvas.drawBitmap(bmp, null, dst, layerPaint)
+        }
         canvas.restore()
-        bitmapPaint.alpha = prevAlpha
     }
 
     private fun drawStickerOverlay(canvas: Canvas, item: TimelineTrackItemEntity, timeMs: Long) {
         val anim = computeOverlayAnimation(item, timeMs)
+        val kf = item.parsedKeyframes().evaluateAt(
+            timeOffsetMs = (timeMs - item.startMs).coerceAtLeast(0L),
+            fallbackPosX = item.posX,
+            fallbackPosY = item.posY,
+            fallbackScale = item.scale,
+            fallbackRotationDeg = item.rotationDegrees,
+            fallbackOpacity = item.opacity,
+        )
         val catalogItem = StudioStickerCatalog.items.firstOrNull {
             it.id == item.content || it.glyph == item.content
         }
         val glyphText = catalogItem?.glyph ?: item.content.ifBlank { item.label }
         val accentColor = (catalogItem?.accentArgb ?: 0xFFF5C542L).toInt()
 
-        val cx = overlayWidth * item.posX.coerceIn(0.08f, 0.92f) + anim.offsetX * overlayWidth
-        val cy = overlayHeight * item.posY.coerceIn(0.08f, 0.92f) + anim.offsetY * overlayHeight
-        val textSizePx = overlayHeight * 0.042f * item.scale.coerceIn(0.4f, 2.5f) * anim.scale
+        val cx = overlayWidth * kf.posX.coerceIn(0.08f, 0.92f) + anim.offsetX * overlayWidth
+        val cy = overlayHeight * kf.posY.coerceIn(0.08f, 0.92f) + anim.offsetY * overlayHeight
+        val textSizePx = overlayHeight * 0.042f * kf.scale.coerceIn(0.4f, 2.5f) * anim.scale
+        val effAlpha = (anim.alpha * kf.opacity).coerceIn(0f, 1f)
 
         textPaint.typeface = preloadedTypefaces[StudioFont.SPACE_GROTESK.id] ?: Typeface.DEFAULT_BOLD
         textPaint.textSize = textSizePx
         textPaint.color = accentColor
-        textPaint.alpha = (255 * anim.alpha).roundToInt().coerceIn(0, 255)
+        textPaint.alpha = (255 * effAlpha).roundToInt().coerceIn(0, 255)
         textPaint.clearShadowLayer()
 
         val textWidth = textPaint.measureText(glyphText)
@@ -1621,13 +1765,13 @@ private class TimelineCompositeOverlay private constructor(
 
         canvas.save()
         canvas.translate(cx, cy)
-        if (abs(item.rotationDegrees) > 0.1f) canvas.rotate(item.rotationDegrees)
+        if (abs(kf.rotationDeg) > 0.1f) canvas.rotate(kf.rotationDeg)
 
-        fillPaint.color = Color.argb((215 * anim.alpha).roundToInt(), 11, 18, 35)
+        fillPaint.color = Color.argb((215 * effAlpha).roundToInt(), 11, 18, 35)
         canvas.drawRoundRect(rect, padV * 1.4f, padV * 1.4f, fillPaint)
 
         strokePaint.strokeWidth = max(2f, textSizePx * 0.08f)
-        strokePaint.color = Color.argb((220 * anim.alpha).roundToInt(), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        strokePaint.color = Color.argb((220 * effAlpha).roundToInt(), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
         canvas.drawRoundRect(rect, padV * 1.4f, padV * 1.4f, strokePaint)
 
         val baseline = -(textPaint.descent() + textPaint.ascent()) / 2f
@@ -1640,6 +1784,15 @@ private class TimelineCompositeOverlay private constructor(
         if (rawText.isEmpty()) return
 
         val anim = computeOverlayAnimation(item, timeMs)
+        val kf = item.parsedKeyframes().evaluateAt(
+            timeOffsetMs = (timeMs - item.startMs).coerceAtLeast(0L),
+            fallbackPosX = item.posX,
+            fallbackPosY = item.posY,
+            fallbackScale = item.scale,
+            fallbackRotationDeg = item.rotationDegrees,
+            fallbackOpacity = item.opacity,
+        )
+        val effAlpha = (anim.alpha * kf.opacity).coerceIn(0f, 1f)
         val visibleText = if (TextAnimationType.fromId(item.animationType) == TextAnimationType.TYPEWRITER) {
             val count = (rawText.length * anim.revealFraction).roundToInt().coerceIn(1, rawText.length)
             rawText.take(count)
@@ -1647,12 +1800,12 @@ private class TimelineCompositeOverlay private constructor(
             rawText
         }
 
-        val cx = overlayWidth * item.posX.coerceIn(0.08f, 0.92f) + anim.offsetX * overlayWidth
-        val cy = overlayHeight * item.posY.coerceIn(0.08f, 0.92f) + anim.offsetY * overlayHeight
+        val cx = overlayWidth * kf.posX.coerceIn(0.08f, 0.92f) + anim.offsetX * overlayWidth
+        val cy = overlayHeight * kf.posY.coerceIn(0.08f, 0.92f) + anim.offsetY * overlayHeight
 
         // Scale typography proportionally from preview height (~220dp) to output canvas height
         val scaledTextPx = (item.fontSizeSp.coerceIn(11f, 52f) / 220f) * overlayHeight *
-            item.scale.coerceIn(0.4f, 2.5f) * anim.scale
+            kf.scale.coerceIn(0.4f, 2.5f) * anim.scale
         val maxTextWidth = (overlayWidth * 0.86f).roundToInt().coerceAtLeast(120)
 
         textPaint.typeface = preloadedTypefaces[item.fontId] ?: Typeface.DEFAULT_BOLD
@@ -1660,13 +1813,13 @@ private class TimelineCompositeOverlay private constructor(
         textPaint.style = Paint.Style.FILL
         val baseColor = item.textColorArgb.toInt()
         textPaint.color = Color.argb(
-            (Color.alpha(baseColor) * anim.alpha).roundToInt().coerceIn(0, 255),
+            (Color.alpha(baseColor) * effAlpha).roundToInt().coerceIn(0, 255),
             Color.red(baseColor),
             Color.green(baseColor),
             Color.blue(baseColor),
         )
         if (item.shadowEnabled) {
-            textPaint.setShadowLayer(scaledTextPx * 0.16f, 0f, scaledTextPx * 0.08f, Color.argb((190 * anim.alpha).roundToInt(), 0, 0, 0))
+            textPaint.setShadowLayer(scaledTextPx * 0.16f, 0f, scaledTextPx * 0.08f, Color.argb((190 * effAlpha).roundToInt(), 0, 0, 0))
         } else {
             textPaint.clearShadowLayer()
         }
@@ -1688,8 +1841,8 @@ private class TimelineCompositeOverlay private constructor(
 
         canvas.save()
         canvas.translate(cx, cy)
-        if (abs(item.rotationDegrees) > 0.1f) {
-            canvas.rotate(item.rotationDegrees)
+        if (abs(kf.rotationDeg) > 0.1f) {
+            canvas.rotate(kf.rotationDeg)
         }
 
         // Background pill
@@ -1697,7 +1850,7 @@ private class TimelineCompositeOverlay private constructor(
             val bg = item.bgColorArgb.toInt()
             fillPaint.shader = null
             fillPaint.color = Color.argb(
-                (item.bgAlpha.coerceIn(0f, 1f) * anim.alpha * 255f).roundToInt().coerceIn(0, 255),
+                (item.bgAlpha.coerceIn(0f, 1f) * effAlpha * 255f).roundToInt().coerceIn(0, 255),
                 Color.red(bg),
                 Color.green(bg),
                 Color.blue(bg),
@@ -1721,7 +1874,7 @@ private class TimelineCompositeOverlay private constructor(
                 strokeWidth = (item.strokeWidth / 220f) * overlayHeight * 1.4f
                 val sc = item.strokeColorArgb.toInt()
                 color = Color.argb(
-                    (255 * anim.alpha).roundToInt().coerceIn(0, 255),
+                    (255 * effAlpha).roundToInt().coerceIn(0, 255),
                     Color.red(sc),
                     Color.green(sc),
                     Color.blue(sc),
@@ -1812,9 +1965,20 @@ private class TimelineCompositeOverlay private constructor(
             val audioItems = trackItems.filter { it.trackType == TrackType.AUDIO.id }
 
             val preloadedBitmaps = mutableMapOf<Long, Bitmap>()
-            visualItems.filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer }.forEach { item ->
-                decodeScaledOverlayBitmap(context, item.content, maxDim = 640)?.let { bmp ->
+            visualItems.filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer }.forEach { item ->
+                val uriToDecode = item.effectiveOverlayDisplayUri()
+                decodeScaledOverlayBitmap(context, uriToDecode, maxDim = 640)?.let { bmp ->
                     preloadedBitmaps[item.id] = bmp
+                }
+            }
+
+            val preloadedClipRemoveBg = mutableMapOf<Long, Bitmap>()
+            clips.filter { it.hasRemoveBg }.forEach { clip ->
+                val cfg = clip.parsedRemoveBg()
+                if (cfg.enabled && !cfg.previewOriginal && cfg.processedUri.isNotBlank()) {
+                    decodeScaledOverlayBitmap(context, cfg.processedUri, maxDim = 960)?.let { bmp ->
+                        preloadedClipRemoveBg[clip.id] = bmp
+                    }
                 }
             }
 
@@ -1832,6 +1996,7 @@ private class TimelineCompositeOverlay private constructor(
                 visualTrackItems = visualItems,
                 audioTrackItems = audioItems,
                 preloadedOverlayBitmaps = preloadedBitmaps,
+                preloadedClipRemoveBgBitmaps = preloadedClipRemoveBg,
                 preloadedTypefaces = preloadedFonts,
                 outroStartMs = if (outroStartMs > 0L) outroStartMs else cursor,
                 outroConfig = outroConfig,
@@ -1875,16 +2040,18 @@ object ExportMediaStoreHelper {
         context: Context,
         sourceFile: File,
         displayName: String,
+        relativeSubFolder: String = "NCC Pro",
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(sourceFile.exists() && sourceFile.length() > 0L) {
                 "Exported video file is no longer available on disk."
             }
+            val cleanSubFolder = relativeSubFolder.trim('/').ifBlank { "NCC Pro" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
                     put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/NCC Pro")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$cleanSubFolder")
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
@@ -1908,7 +2075,7 @@ object ExportMediaStoreHelper {
             } else {
                 val moviesDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
                     ?: File(context.filesDir, "exports")
-                val destDir = File(moviesDir, "NCC Pro").apply { if (!exists()) mkdirs() }
+                val destDir = File(moviesDir, cleanSubFolder).apply { if (!exists()) mkdirs() }
                 val destFile = File(destDir, displayName)
                 sourceFile.copyTo(destFile, overwrite = true)
                 MediaScannerConnection.scanFile(

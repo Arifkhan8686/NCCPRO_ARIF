@@ -45,19 +45,23 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FilterBAndW
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -163,7 +167,13 @@ fun MultiTrackTimelineSection(
     onOpenEffectsSheet: () -> Unit,
     onOpenCutoutSheet: () -> Unit = {},
     onOpenCartoonStudio: () -> Unit = {},
+    onOpenThreeDStudio: () -> Unit = {},
     onOpenAiTools: () -> Unit,
+    onOpenOverlayStudio: () -> Unit = {},
+    onOpenMaskSheet: () -> Unit = {},
+    onOpenKeyframeSheet: () -> Unit = {},
+    onOpenRemoveBgSheet: () -> Unit = {},
+    onToggleQuickKeyframe: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -259,6 +269,35 @@ fun MultiTrackTimelineSection(
                                 text = "MAG",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Quick +◆ Diamond Keyframe Toggle at Playhead
+                    Surface(
+                        onClick = onToggleQuickKeyframe,
+                        enabled = clips.isNotEmpty() || trackItems.isNotEmpty(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = ElectricBlueContainer,
+                        border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
+                        modifier = Modifier.testTag("timeline_quick_keyframe_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "+◆",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = ProGold,
+                            )
+                            Text(
+                                text = "KF",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
                             )
                         }
                     }
@@ -467,6 +506,46 @@ fun MultiTrackTimelineSection(
             contentPadding = PaddingValues(vertical = 2.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            item(key = "act_overlay_studio") {
+                TimelineActionChip(
+                    label = "Overlay",
+                    icon = Icons.Rounded.Layers,
+                    tint = ElectricCyan,
+                    enabled = true,
+                    onClick = onOpenOverlayStudio,
+                    testTag = "timeline_action_overlay_studio",
+                )
+            }
+            item(key = "act_mask") {
+                TimelineActionChip(
+                    label = "Mask",
+                    icon = Icons.Rounded.FilterBAndW,
+                    tint = ProGold,
+                    enabled = clips.isNotEmpty() || overlays.isNotEmpty(),
+                    onClick = onOpenMaskSheet,
+                    testTag = "timeline_action_mask",
+                )
+            }
+            item(key = "act_keyframes") {
+                TimelineActionChip(
+                    label = "Keyframes",
+                    icon = Icons.Rounded.Diamond,
+                    tint = ProGold,
+                    enabled = clips.isNotEmpty() || trackItems.isNotEmpty(),
+                    onClick = onOpenKeyframeSheet,
+                    testTag = "timeline_action_keyframes",
+                )
+            }
+            item(key = "act_remove_bg") {
+                TimelineActionChip(
+                    label = "Remove BG",
+                    icon = Icons.Rounded.PersonRemove,
+                    tint = ElectricCyan,
+                    enabled = clips.isNotEmpty() || overlays.isNotEmpty(),
+                    onClick = onOpenRemoveBgSheet,
+                    testTag = "timeline_action_remove_bg",
+                )
+            }
             item(key = "act_split") {
                 TimelineActionChip(
                     label = "Split",
@@ -545,6 +624,16 @@ fun MultiTrackTimelineSection(
                     enabled = true,
                     onClick = onOpenCartoonStudio,
                     testTag = "timeline_action_cartoon",
+                )
+            }
+            item(key = "act_threed") {
+                TimelineActionChip(
+                    label = "3D Studio",
+                    icon = androidx.compose.material.icons.Icons.Rounded.ViewInAr,
+                    tint = ElectricCyan,
+                    enabled = true,
+                    onClick = onOpenThreeDStudio,
+                    testTag = "timeline_action_threed",
                 )
             }
             item(key = "act_ai_tools") {
@@ -658,21 +747,24 @@ fun MultiTrackTimelineSection(
             }
             if (selectedLayer != null && (
                     selectedLayer.isCartoonLayer ||
+                        selectedLayer.isThreeDLayer ||
                         selectedLayer.trackType == TrackType.TEXT.id ||
                         selectedLayer.trackType == TrackType.STICKER.id ||
-                        selectedLayer.isReelCutout
+                        selectedLayer.trackType == TrackType.OVERLAY.id
                     )
             ) {
                 item(key = "act_edit_layer_style") {
                     TimelineActionChip(
                         label = when {
+                            selectedLayer.isThreeDLayer -> "Edit 3D"
                             selectedLayer.isCartoonLayer -> "Edit Cartoon"
                             selectedLayer.trackType == TrackType.TEXT.id -> "Edit Text"
                             selectedLayer.trackType == TrackType.STICKER.id -> "Edit Sticker"
-                            else -> "Edit Cutout"
+                            selectedLayer.isReelCutout -> "Edit Cutout"
+                            else -> "Edit Overlay"
                         },
                         icon = Icons.Rounded.Edit,
-                        tint = if (selectedLayer.isReelCutout) ElectricCyan else ProGold,
+                        tint = if (selectedLayer.trackType == TrackType.OVERLAY.id || selectedLayer.isThreeDLayer) ElectricCyan else ProGold,
                         enabled = true,
                         onClick = onEditSelectedLayer,
                         testTag = "timeline_action_edit_layer",
@@ -984,6 +1076,30 @@ private fun MainVideoTrackRow(
                         if (clip.effectId != "none") {
                             Text("FX", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = StatusViolet)
                         }
+                        if (clip.hasMask) {
+                            Text("MASK", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ProGold)
+                        }
+                        if (clip.hasRemoveBg) {
+                            Text("BG", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                        }
+                    }
+
+                    // Golden diamond markers for V1 clip keyframes
+                    val clipKfTrack = remember(clip.id, clip.keyframesData) { clip.parsedKeyframes() }
+                    if (!clipKfTrack.isEmpty) {
+                        val safeClipDur = clip.durationMs.coerceAtLeast(1L).toFloat()
+                        clipKfTrack.sortedKeyframes.forEach { kf ->
+                            val frac = (kf.timeOffsetMs.toFloat() / safeClipDur).coerceIn(0.03f, 0.96f)
+                            Text(
+                                text = "◆",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ProGold,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset(x = (clipWidthDp * frac) - 4.dp, y = (-2).dp),
+                            )
+                        }
                     }
 
                     Text(
@@ -1264,11 +1380,35 @@ private fun SecondaryTrackRow(
                         if (showWaveform && !item.isMuted && kotlin.math.abs(item.volume - 1f) > 0.05f) {
                             Text("${(item.volume * 100).toInt()}%", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ProGold)
                         }
+                        if (item.hasMask) {
+                            Text("MASK", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ProGold)
+                        }
+                        if (item.hasRemoveBg) {
+                            Text("BG", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                        }
                         Text(
                             text = TimeFormatter.formatDuration(item.durationMs),
                             fontSize = 9.sp,
                             color = accentColor,
                         )
+                    }
+
+                    // Golden diamond markers for secondary track item keyframes
+                    val itemKfTrack = remember(item.id, item.keyframesData) { item.parsedKeyframes() }
+                    if (!itemKfTrack.isEmpty) {
+                        val safeItemDur = item.durationMs.coerceAtLeast(1L).toFloat()
+                        itemKfTrack.sortedKeyframes.forEach { kf ->
+                            val frac = (kf.timeOffsetMs.toFloat() / safeItemDur).coerceIn(0.04f, 0.95f)
+                            Text(
+                                text = "◆",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ProGold,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset(x = (blockWidth * frac) - 4.dp, y = (-1).dp),
+                            )
+                        }
                     }
 
                     // Right duration trim handle when selected

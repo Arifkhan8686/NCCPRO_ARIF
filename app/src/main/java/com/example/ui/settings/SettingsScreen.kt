@@ -2,6 +2,7 @@ package com.example.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,19 +10,30 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -31,8 +43,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
@@ -40,6 +56,8 @@ import com.example.R
 import com.example.core.TimeFormatter
 import com.example.data.model.AspectRatioPreset
 import com.example.ui.exports.OutroBrandingStudioCard
+import com.example.ui.theme.AppAccentColor
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueContainer
 import com.example.ui.theme.NavyBorder
@@ -48,6 +66,7 @@ import com.example.ui.theme.NavyCard
 import com.example.ui.theme.NavySurface
 import com.example.ui.theme.NavyVoid
 import com.example.ui.theme.ProGold
+import com.example.ui.theme.ProGoldContainer
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -81,6 +100,16 @@ fun SettingsScreen(
                     text = stringResource(id = R.string.settings_screen_title),
                     style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary,
+                )
+            }
+
+            // Appearance & Theme Card (Theme Mode + Accent Color)
+            item(key = "appearance_theme") {
+                AppearanceThemeCard(
+                    selectedTheme = state.preferences.themeMode,
+                    selectedAccent = state.preferences.accentColor,
+                    onThemeSelected = viewModel::setThemeMode,
+                    onAccentSelected = viewModel::setAccentColor,
                 )
             }
 
@@ -295,16 +324,277 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceThemeCard(
+    selectedTheme: AppThemeMode,
+    selectedAccent: AppAccentColor,
+    onThemeSelected: (AppThemeMode) -> Unit,
+    onAccentSelected: (AppAccentColor) -> Unit,
+) {
+    SettingsSectionCard(
+        title = stringResource(id = R.string.settings_section_appearance),
+        modifier = Modifier.testTag("settings_appearance_card"),
+    ) {
+        // Theme Mode 2x2 Selector Grid
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(id = R.string.settings_theme_mode_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextSecondary,
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = ProGoldContainer,
+                border = BorderStroke(1.dp, ProGold.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = selectedTheme.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ProGold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        val themeRows = AppThemeMode.entries.chunked(2)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            themeRows.forEach { rowModes ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowModes.forEach { mode ->
+                        ThemeModeOptionTile(
+                            mode = mode,
+                            accent = selectedAccent,
+                            selected = selectedTheme == mode,
+                            onClick = { onThemeSelected(mode) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = NavyBorderSubtle)
+
+        // Accent Color Selector
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(id = R.string.settings_accent_color_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextSecondary,
+            )
+            Text(
+                text = selectedAccent.label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = ProGold,
+            )
+        }
+
+        val accentRows = AppAccentColor.entries.chunked(2)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            accentRows.forEach { rowAccents ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowAccents.forEach { accent ->
+                        val isSelected = selectedAccent == accent
+                        val swatchColor = Color(accent.swatchHex)
+                        Surface(
+                            onClick = { onAccentSelected(accent) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) ElectricBlueContainer else NavySurface,
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) ProGold else NavyBorder,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_accent_${accent.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) TextPrimary else NavyBorder,
+                                            shape = CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "${accent.label} selected",
+                                            tint = if (accent == AppAccentColor.GOLD) Color(0xFF070C18) else Color.White,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = accent.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (isSelected) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeOptionTile(
+    mode: AppThemeMode,
+    accent: AppAccentColor,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val icon = when (mode) {
+        AppThemeMode.DARK_NAVY -> Icons.Rounded.NightsStay
+        AppThemeMode.MIDNIGHT_BLACK -> Icons.Rounded.DarkMode
+        AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+    }
+    val accentSwatch = Color(accent.swatchHex)
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) ElectricBlueContainer else NavySurface,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) ProGold else NavyBorder,
+        ),
+        modifier = modifier.testTag("settings_theme_${mode.id}"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Miniature studio palette preview badge
+                Box(
+                    modifier = Modifier
+                        .size(width = 38.dp, height = 24.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(mode.previewBgArgb))
+                        .border(1.dp, NavyBorder, RoundedCornerShape(7.dp))
+                        .padding(3.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(mode.previewCardArgb)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(accentSwatch),
+                        )
+                    }
+                }
+
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(ProGold),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "${mode.label} active",
+                            tint = NavyVoid,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = mode.label,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = mode.label,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = mode.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) TextSecondary else TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsSectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = NavyCard,
         border = BorderStroke(1.dp, NavyBorderSubtle),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier
@@ -356,7 +646,7 @@ private fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = NavyVoid,
+                checkedThumbColor = Color.White,
                 checkedTrackColor = ElectricBlue,
                 uncheckedThumbColor = TextSecondary,
                 uncheckedTrackColor = NavySurface,

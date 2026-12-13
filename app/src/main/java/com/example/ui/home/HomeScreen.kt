@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +84,7 @@ fun HomeScreen(
     onOpenProject: (Long) -> Unit,
     onOpenAiStudio: (String) -> Unit,
     onLaunchCartoonStudio: () -> Unit = {},
+    onLaunchThreeDStudio: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -267,6 +269,67 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = "Open Cartoon Studio",
+                            tint = ProGold,
+                        )
+                    }
+                }
+            }
+
+            // Featured 3D Animation Studio Launch Card
+            item(key = "threed_studio_banner") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = NavyCard,
+                    border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clickable(onClick = onLaunchThreeDStudio)
+                        .testTag("home_threed_studio_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        ElectricBlue.copy(alpha = 0.24f),
+                                        com.example.ui.theme.ElectricCyan.copy(alpha = 0.12f),
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(ElectricBlue.copy(alpha = 0.22f), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.ViewInAr,
+                                contentDescription = "3D Animation Studio",
+                                tint = com.example.ui.theme.ElectricCyan,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "3D Animation Studio",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "3D Models · .GLB Import · Keyframes · Orbit Cam · Lighting",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = com.example.ui.theme.ElectricCyan,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open 3D Studio",
                             tint = ProGold,
                         )
                     }

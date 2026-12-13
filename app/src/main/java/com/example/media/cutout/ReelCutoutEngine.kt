@@ -129,16 +129,35 @@ object ReelCutoutEngine {
     suspend fun extractSubjectCutout(
         source: Bitmap,
         preferMlKit: Boolean = true,
+    ): SubjectCutoutExtraction = extractSubjectWithControls(
+        source = source,
+        threshold = 0.50f,
+        edgeFeather = 0.25f,
+        preferMlKit = preferMlKit,
+    )
+
+    /**
+     * On-device Remove BG processor with tunable [threshold] (0.15..0.90) and [edgeFeather] (0..1).
+     * Runs ML Kit Selfie Segmentation first and falls back deterministically to border-chroma +
+     * saliency segmentation when ML Kit is unavailable so it never crashes.
+     */
+    suspend fun extractSubjectWithControls(
+        source: Bitmap,
+        threshold: Float = 0.52f,
+        edgeFeather: Float = 0.25f,
+        preferMlKit: Boolean = true,
     ): SubjectCutoutExtraction = withContext(Dispatchers.Default) {
         val working = scaleDownSafely(source, MAX_WORKING_DIMENSION)
+        val clampedThreshold = threshold.coerceIn(0.15f, 0.90f)
+        val clampedFeather = edgeFeather.coerceIn(0f, 1.0f)
 
         if (preferMlKit) {
             val mlMask = runCatching { runMlKitSelfieSegmentation(working) }.getOrNull()
             if (mlMask != null) {
                 val coverage = computeMaskCoverage(mlMask)
-                // Accept ML Kit mask when it detects a sensible subject region (2%..96% of frame)
                 if (coverage in 0.02f..0.96f) {
-                    val isolated = applyAlphaMaskToBitmap(working, mlMask)
+                    val refined = applyFeatherPasses(mlMask, working.width, working.height, clampedFeather)
+                    val isolated = applyAlphaMaskToBitmap(working, refined, clampedThreshold, clampedFeather)
                     return@withContext SubjectCutoutExtraction(
                         isolatedSubjectBitmap = isolated,
                         usedMlKit = true,
@@ -149,15 +168,34 @@ object ReelCutoutEngine {
             }
         }
 
-        // Deterministic on-device fallback: border background color modeling + portrait saliency prior
         val fallbackMask = buildSmartFallbackMask(working)
-        val isolated = applyAlphaMaskToBitmap(working, fallbackMask)
+        val refined = applyFeatherPasses(fallbackMask, working.width, working.height, clampedFeather)
+        val isolated = applyAlphaMaskToBitmap(working, refined, clampedThreshold, clampedFeather)
         SubjectCutoutExtraction(
             isolatedSubjectBitmap = isolated,
             usedMlKit = false,
             sourceWidth = working.width,
             sourceHeight = working.height,
         )
+    }
+
+    private fun applyFeatherPasses(
+        mask: FloatArray,
+        width: Int,
+        height: Int,
+        edgeFeather: Float,
+    ): FloatArray {
+        val passes = when {
+            edgeFeather >= 0.72f -> 3
+            edgeFeather >= 0.38f -> 2
+            edgeFeather >= 0.10f -> 1
+            else -> 0
+        }
+        var current = mask
+        repeat(passes) {
+            current = smoothMask3x3(current, width, height)
+        }
+        return current
     }
 
     /**
@@ -476,17 +514,25 @@ object ReelCutoutEngine {
         return smoothMask3x3(mask, w, h)
     }
 
-    private fun applyAlphaMaskToBitmap(source: Bitmap, mask: FloatArray): Bitmap {
+    private fun applyAlphaMaskToBitmap(
+        source: Bitmap,
+        mask: FloatArray,
+        threshold: Float = 0.50f,
+        edgeFeather: Float = 0.25f,
+    ): Bitmap {
         val w = source.width
         val h = source.height
         val srcPixels = IntArray(w * h)
         source.getPixels(srcPixels, 0, w, 0, 0, w, h)
         val outPixels = IntArray(w * h)
 
+        val rampHalf = (0.04f + edgeFeather.coerceIn(0f, 1f) * 0.26f)
+        val low = (threshold - rampHalf).coerceIn(0.02f, 0.90f)
+        val span = (rampHalf * 2f).coerceAtLeast(0.06f)
+
         for (i in srcPixels.indices) {
             val conf = mask[i].coerceIn(0f, 1f)
-            // Smooth confidence ramp so low-confidence background noise becomes fully transparent
-            val alphaFrac = ((conf - 0.28f) / 0.44f).coerceIn(0f, 1f)
+            val alphaFrac = ((conf - low) / span).coerceIn(0f, 1f)
             val origAlpha = Color.alpha(srcPixels[i])
             val finalAlpha = (origAlpha * alphaFrac).roundToInt().coerceIn(0, 255)
             outPixels[i] = if (finalAlpha <= 3) {

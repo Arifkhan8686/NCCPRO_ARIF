@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaClipEntity::class,
         TimelineTrackItemEntity::class,
     ],
-    version = 10,
+    version = 12,
     exportSchema = false,
 )
 abstract class NccProDatabase : RoomDatabase() {
@@ -187,6 +187,25 @@ abstract class NccProDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `timeline_track_items` ADD COLUMN `threeDPayload` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `media_clips` ADD COLUMN `maskData` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `media_clips` ADD COLUMN `keyframesData` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `media_clips` ADD COLUMN `removeBgData` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `timeline_track_items` ADD COLUMN `opacity` REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE `timeline_track_items` ADD COLUMN `blendMode` TEXT NOT NULL DEFAULT 'normal'")
+                db.execSQL("ALTER TABLE `timeline_track_items` ADD COLUMN `maskData` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `timeline_track_items` ADD COLUMN `keyframesData` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `timeline_track_items` ADD COLUMN `removeBgData` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): NccProDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -204,6 +223,8 @@ abstract class NccProDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
                     )
                     .build()
                     .also { INSTANCE = it }

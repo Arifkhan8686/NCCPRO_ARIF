@@ -22,11 +22,13 @@ object NavRoutes {
     const val AI_STUDIO = "ai_studio/{toolId}"
     const val EXPORT = "export/{projectId}"
     const val CARTOON_STUDIO = "cartoon_studio/{projectId}"
+    const val THREED_STUDIO = "threed_studio/{projectId}"
 
     fun workspaceRoute(projectId: Long): String = "workspace/$projectId"
     fun aiStudioRoute(toolId: String = "hub"): String = "ai_studio/$toolId"
     fun exportRoute(projectId: Long): String = "export/$projectId"
     fun cartoonStudioRoute(projectId: Long): String = "cartoon_studio/$projectId"
+    fun threeDStudioRoute(projectId: Long): String = "threed_studio/$projectId"
 }
 
 enum class TopLevelDestination(

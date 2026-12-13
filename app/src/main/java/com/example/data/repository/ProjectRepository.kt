@@ -639,6 +639,120 @@ class ProjectRepository(
         syncProjectSummary(projectId)
     }
 
+    // --- Essential Editing Tools: Overlay, Mask, Keyframes, Remove BG ---
+
+    suspend fun updateOverlayTrackProperties(
+        projectId: Long,
+        itemId: Long,
+        posX: Float,
+        posY: Float,
+        scale: Float,
+        rotationDegrees: Float,
+        opacity: Float,
+        blendMode: com.example.data.model.OverlayBlendMode,
+        startMs: Long,
+        durationMs: Long,
+    ) {
+        val existing = timelineTrackItemDao.getTrackItems(projectId).firstOrNull { it.id == itemId } ?: return
+        timelineTrackItemDao.updateItem(
+            existing.copy(
+                posX = posX.coerceIn(0.05f, 0.95f),
+                posY = posY.coerceIn(0.05f, 0.95f),
+                scale = scale.coerceIn(0.20f, 3.0f),
+                rotationDegrees = rotationDegrees.coerceIn(-360f, 360f),
+                opacity = opacity.coerceIn(0f, 1f),
+                blendMode = blendMode.id,
+                startMs = startMs.coerceAtLeast(0L),
+                durationMs = durationMs.coerceIn(300L, 120_000L),
+            )
+        )
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun reorderTrackItemZOrder(
+        projectId: Long,
+        itemId: Long,
+        bringForward: Boolean,
+    ) {
+        val items = timelineTrackItemDao.getTrackItems(projectId)
+            .filter { it.trackType == TrackType.OVERLAY.id }
+            .sortedWith(compareBy<TimelineTrackItemEntity> { it.zOrder }.thenBy { it.id })
+        val idx = items.indexOfFirst { it.id == itemId }
+        if (idx < 0) return
+        val targetIdx = if (bringForward) (idx + 1).coerceAtMost(items.lastIndex) else (idx - 1).coerceAtLeast(0)
+        val mutable = items.toMutableList()
+        if (targetIdx != idx) {
+            val moved = mutable.removeAt(idx)
+            mutable.add(targetIdx, moved)
+        }
+        mutable.forEachIndexed { order, item ->
+            if (item.zOrder != order) {
+                timelineTrackItemDao.updateItem(item.copy(zOrder = order))
+            }
+        }
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun updateClipMask(
+        projectId: Long,
+        clipId: Long,
+        mask: com.example.data.model.LayerMaskSpec,
+    ) {
+        val clip = mediaClipDao.getClipById(clipId) ?: return
+        mediaClipDao.updateClip(clip.copy(maskData = mask.toJsonString()))
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun updateTrackItemMask(
+        projectId: Long,
+        itemId: Long,
+        mask: com.example.data.model.LayerMaskSpec,
+    ) {
+        val existing = timelineTrackItemDao.getTrackItems(projectId).firstOrNull { it.id == itemId } ?: return
+        timelineTrackItemDao.updateItem(existing.copy(maskData = mask.toJsonString()))
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun updateClipKeyframes(
+        projectId: Long,
+        clipId: Long,
+        track: com.example.data.model.LayerKeyframeTrack,
+    ) {
+        val clip = mediaClipDao.getClipById(clipId) ?: return
+        mediaClipDao.updateClip(clip.copy(keyframesData = track.toJsonString()))
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun updateTrackItemKeyframes(
+        projectId: Long,
+        itemId: Long,
+        track: com.example.data.model.LayerKeyframeTrack,
+    ) {
+        val existing = timelineTrackItemDao.getTrackItems(projectId).firstOrNull { it.id == itemId } ?: return
+        timelineTrackItemDao.updateItem(existing.copy(keyframesData = track.toJsonString()))
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun updateClipRemoveBg(
+        projectId: Long,
+        clipId: Long,
+        config: com.example.data.model.RemoveBgConfig,
+    ) {
+        val clip = mediaClipDao.getClipById(clipId) ?: return
+        mediaClipDao.updateClip(clip.copy(removeBgData = config.toJsonString()))
+        syncProjectSummary(projectId)
+    }
+
+    suspend fun updateTrackItemRemoveBg(
+        projectId: Long,
+        itemId: Long,
+        config: com.example.data.model.RemoveBgConfig,
+    ) {
+        val existing = timelineTrackItemDao.getTrackItems(projectId).firstOrNull { it.id == itemId } ?: return
+        timelineTrackItemDao.updateItem(existing.copy(removeBgData = config.toJsonString()))
+        syncProjectSummary(projectId)
+    }
+
     suspend fun addAudioTrackItem(
         projectId: Long,
         label: String,
@@ -1010,9 +1124,13 @@ class ProjectRepository(
         cartoonLayers.sortedBy { it.zOrder }.forEachIndexed { idx, layer ->
             val normalized = layer.copy(zOrder = idx)
             val contentSummary = when (normalized.layerType) {
+                com.example.cartoon.CartoonLayerType.BACKGROUND -> normalized.backgroundStyle.label
                 com.example.cartoon.CartoonLayerType.SPEECH_BUBBLE -> normalized.bubbleText
+                com.example.cartoon.CartoonLayerType.TEXT -> normalized.bubbleText
                 com.example.cartoon.CartoonLayerType.PROP -> normalized.propType.label
                 com.example.cartoon.CartoonLayerType.CHARACTER -> normalized.characterStyle.label
+                com.example.cartoon.CartoonLayerType.AUDIO -> normalized.mediaUri.ifBlank { normalized.label }
+                com.example.cartoon.CartoonLayerType.VIDEO -> normalized.mediaUri.ifBlank { normalized.label }
             }
             val entity = TimelineTrackItemEntity(
                 projectId = projectId,
@@ -1025,10 +1143,74 @@ class ProjectRepository(
                 posY = normalized.posY.coerceIn(0.05f, 0.95f),
                 scale = normalized.scale.coerceIn(0.35f, 2.5f),
                 rotationDegrees = normalized.rotationDeg.coerceIn(-180f, 180f),
+                volume = normalized.audioVolume.coerceIn(0f, 2f),
                 cartoonPayload = normalized.toJsonString(),
                 zOrder = idx,
                 flipHorizontal = normalized.flipHorizontal,
                 isLocked = normalized.isLocked,
+                createdAtMs = now + idx,
+            )
+            insertedIds.add(timelineTrackItemDao.insertItem(entity))
+        }
+
+        syncProjectSummary(projectId)
+        return insertedIds
+    }
+
+    // --- 3D Animation System Scene Persistence ---
+
+    suspend fun saveThreeDSceneToTimeline(
+        projectId: Long,
+        backgroundAsset: ImportedMediaAsset?,
+        replaceFirstClipWithBackground: Boolean,
+        threeDLayers: List<com.example.threed.ThreeDLayerSpec>,
+    ): List<Long> {
+        val now = System.currentTimeMillis()
+        if (backgroundAsset != null) {
+            val existingClips = mediaClipDao.getClipsForProject(projectId)
+            if (existingClips.isEmpty()) {
+                addImportedClips(projectId, listOf(backgroundAsset))
+            } else if (replaceFirstClipWithBackground) {
+                val first = existingClips.first()
+                mediaClipDao.updateClip(
+                    first.copy(
+                        uri = backgroundAsset.uri,
+                        displayName = backgroundAsset.displayName,
+                        mediaType = backgroundAsset.mediaType.id,
+                        durationMs = backgroundAsset.durationMs,
+                        sourceDurationMs = backgroundAsset.durationMs,
+                        trimStartMs = 0L,
+                        trimEndMs = backgroundAsset.durationMs,
+                        width = backgroundAsset.width,
+                        height = backgroundAsset.height,
+                        fileSizeBytes = backgroundAsset.fileSizeBytes,
+                    )
+                )
+            }
+        }
+
+        val existingItems = timelineTrackItemDao.getTrackItems(projectId)
+        existingItems.filter { it.isThreeDLayer }.forEach { old ->
+            timelineTrackItemDao.deleteItemById(old.id)
+        }
+
+        val insertedIds = mutableListOf<Long>()
+        threeDLayers.sortedBy { it.zOrder }.forEachIndexed { idx, spec ->
+            val normalized = spec.copy(zOrder = idx)
+            val contentSummary = "3D · ${normalized.modelPreset.label} (${normalized.action.label})"
+            val entity = TimelineTrackItemEntity(
+                projectId = projectId,
+                trackType = TrackType.OVERLAY.id,
+                label = normalized.label.ifBlank { contentSummary },
+                content = contentSummary,
+                startMs = normalized.startMs.coerceAtLeast(0L),
+                durationMs = normalized.durationMs.coerceAtLeast(300L),
+                posX = 0.5f,
+                posY = 0.5f,
+                scale = normalized.baseTransform.scaleX.coerceIn(0.25f, 2.5f),
+                rotationDegrees = normalized.baseTransform.rotY.coerceIn(-180f, 180f),
+                zOrder = idx,
+                threeDPayload = normalized.toJsonString(),
                 createdAtMs = now + idx,
             )
             insertedIds.add(timelineTrackItemDao.insertItem(entity))

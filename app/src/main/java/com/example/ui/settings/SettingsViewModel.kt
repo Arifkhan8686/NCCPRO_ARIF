@@ -10,6 +10,8 @@ import com.example.core.ExportResolution
 import com.example.data.local.StudioPreferences
 import com.example.data.local.UserPreferencesDataStore
 import com.example.data.model.AspectRatioPreset
+import com.example.ui.theme.AppAccentColor
+import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +56,14 @@ class SettingsViewModel(
 
     init {
         refreshCacheSize()
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { preferencesDataStore.setThemeMode(mode) }
+    }
+
+    fun setAccentColor(accent: AppAccentColor) {
+        viewModelScope.launch { preferencesDataStore.setAccentColor(accent) }
     }
 
     fun setDefaultAspectRatio(ratio: AspectRatioPreset) {

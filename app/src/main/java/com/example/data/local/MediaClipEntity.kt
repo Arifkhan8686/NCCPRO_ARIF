@@ -71,6 +71,10 @@ data class MediaClipEntity(
     val effectIntensity: Float = 0.8f,
     // Segment / Curve Speed Control (serialized normalized control points; empty = uniform speed)
     val speedCurveData: String = "",
+    // Essential Editing Tools: Interactive Mask, Diamond Keyframes, and Remove BG
+    val maskData: String = "",
+    val keyframesData: String = "",
+    val removeBgData: String = "",
 ) {
     val effectiveSourceDurationMs: Long
         get() = if (sourceDurationMs > 0L) sourceDurationMs else durationMs.coerceAtLeast(500L)
@@ -84,6 +88,24 @@ data class MediaClipEntity(
     val hasSpeedCurve: Boolean
         get() = speedCurveData.isNotBlank() && !parsedSpeedCurve().isUniform
 
+    val hasMask: Boolean
+        get() = parsedMask().isActive
+
+    val hasKeyframes: Boolean
+        get() = parsedKeyframes().size > 0
+
+    val hasRemoveBg: Boolean
+        get() = parsedRemoveBg().enabled
+
     fun parsedSpeedCurve(): com.example.data.model.SpeedCurve =
         com.example.data.model.SpeedCurve.parse(speedCurveData, fallbackUniformSpeed = speed)
+
+    fun parsedMask(): com.example.data.model.LayerMaskSpec =
+        com.example.data.model.LayerMaskSpec.fromJsonString(maskData)
+
+    fun parsedKeyframes(): com.example.data.model.LayerKeyframeTrack =
+        com.example.data.model.LayerKeyframeTrack.fromJsonString(keyframesData)
+
+    fun parsedRemoveBg(): com.example.data.model.RemoveBgConfig =
+        com.example.data.model.RemoveBgConfig.fromJsonString(removeBgData)
 }

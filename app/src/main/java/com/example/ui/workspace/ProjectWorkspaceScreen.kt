@@ -110,6 +110,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.NccProApplication
 import com.example.ui.ai.AiStudioViewModel
 import com.example.ui.ai.WorkspaceAiToolsSheet
+import com.example.ui.workspace.components.KeyframeStudioSheet
+import com.example.ui.workspace.components.MaskEditorSheet
+import com.example.ui.workspace.components.OverlayStudioSheet
+import com.example.ui.workspace.components.RemoveBgSheet
 import com.example.ui.workspace.components.VideoEffectsSheet
 import com.example.ui.workspace.components.VideoPreviewStage
 import com.example.ui.workspace.components.VoiceRecorderSheet
@@ -122,6 +126,7 @@ fun ProjectWorkspaceScreen(
     onOpenProject: (Long) -> Unit,
     onOpenExport: (Long) -> Unit = {},
     onOpenCartoonStudio: (Long) -> Unit = {},
+    onOpenThreeDStudio: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -176,6 +181,12 @@ fun ProjectWorkspaceScreen(
     // Reel Cutout Studio sheet (OVL subject cutout + motion presets)
     var showCutoutSheet by remember { mutableStateOf(false) }
     var cutoutOverlayToEdit by remember { mutableStateOf<TimelineTrackItemEntity?>(null) }
+
+    // 4 Essential Editing Tools sheets (Overlay Studio, Mask, Keyframes, Remove BG)
+    var showOverlayStudioSheet by remember { mutableStateOf(false) }
+    var showMaskSheet by remember { mutableStateOf(false) }
+    var showKeyframeSheet by remember { mutableStateOf(false) }
+    var showRemoveBgSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.clips) {
         previewPlayer.setClips(state.clips)
@@ -390,6 +401,24 @@ fun ProjectWorkspaceScreen(
                     onToggleLoop = previewPlayer::toggleLoop,
                     onImportVideos = launchVideoPicker,
                     onImportPhotos = launchPhotoPicker,
+                    selectedTrackItemId = state.selectedTrackItem?.id,
+                    onOverlayTransformCommit = { itemId, posX, posY, scale, rotationDeg ->
+                        val item = state.trackItems.firstOrNull { it.id == itemId }
+                        if (item != null) {
+                            viewModel.updateOverlayProperties(
+                                itemId = itemId,
+                                posX = posX,
+                                posY = posY,
+                                scale = scale,
+                                rotationDegrees = rotationDeg,
+                                opacity = item.opacity,
+                                blendMode = item.parsedBlendMode(),
+                                startMs = item.startMs,
+                                durationMs = item.durationMs,
+                                feedback = "",
+                            )
+                        }
+                    },
                 )
 
                 // Multi-Track Timeline + Phase 3 & Phase 4 Pro Toolbar
@@ -470,6 +499,10 @@ fun ProjectWorkspaceScreen(
                         val sel = state.selectedTrackItem
                         when {
                             sel == null -> Unit
+                            sel.isThreeDLayer -> {
+                                previewPlayer.pause()
+                                onOpenThreeDStudio(project.id)
+                            }
                             sel.isCartoonLayer -> {
                                 previewPlayer.pause()
                                 onOpenCartoonStudio(project.id)
@@ -487,6 +520,10 @@ fun ProjectWorkspaceScreen(
                                 cutoutOverlayToEdit = sel
                                 showCutoutSheet = true
                             }
+                            sel.trackType == TrackType.OVERLAY.id -> {
+                                previewPlayer.pause()
+                                showOverlayStudioSheet = true
+                            }
                         }
                     },
                     onOpenFiltersSheet = { resolveActiveMainClip()?.let { clipForFilters = it } },
@@ -500,9 +537,37 @@ fun ProjectWorkspaceScreen(
                         previewPlayer.pause()
                         onOpenCartoonStudio(project.id)
                     },
+                    onOpenThreeDStudio = {
+                        previewPlayer.pause()
+                        onOpenThreeDStudio(project.id)
+                    },
                     onOpenAiTools = {
                         previewPlayer.pause()
                         showAiToolsSheet = true
+                    },
+                    onOpenOverlayStudio = {
+                        previewPlayer.pause()
+                        showOverlayStudioSheet = true
+                    },
+                    onOpenMaskSheet = {
+                        previewPlayer.pause()
+                        showMaskSheet = true
+                    },
+                    onOpenKeyframeSheet = {
+                        previewPlayer.pause()
+                        showKeyframeSheet = true
+                    },
+                    onOpenRemoveBgSheet = {
+                        previewPlayer.pause()
+                        showRemoveBgSheet = true
+                    },
+                    onToggleQuickKeyframe = {
+                        viewModel.toggleQuickKeyframeAtPlayhead(
+                            activeClip = resolveActiveMainClip(),
+                            selectedTrackItem = state.selectedTrackItem,
+                            playheadMs = playbackSnapshot.positionMs,
+                            activeClipOffsetMs = playbackSnapshot.activeClipOffsetMs,
+                        )
                     },
                 )
 
@@ -650,6 +715,150 @@ fun ProjectWorkspaceScreen(
                 viewModel.commitReelCutout(request)
                 showCutoutSheet = false
                 cutoutOverlayToEdit = null
+            },
+        )
+    }
+
+    // 4 Essential Editing Tools Modal Sheets: Overlay Studio, Mask, Keyframes, Remove BG
+    if (showOverlayStudioSheet) {
+        val overlayItems = state.trackItems.filter {
+            it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer
+        }
+        val selectedOverlay = state.selectedTrackItem?.takeIf {
+            it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer
+        }
+        OverlayStudioSheet(
+            overlayItems = overlayItems,
+            selectedOverlay = selectedOverlay,
+            totalTimelineMs = state.totalDurationMs.coerceAtLeast(10_000L),
+            onDismiss = { showOverlayStudioSheet = false },
+            onSelectOverlay = viewModel::selectTrackItem,
+            onAddMediaOverlay = launchOverlayPicker,
+            onAddStickerOverlay = { showAddStickerSheet = true },
+            onApplyOverlay = { id, px, py, sc, rot, op, bm, st, dur ->
+                viewModel.updateOverlayProperties(
+                    itemId = id,
+                    posX = px,
+                    posY = py,
+                    scale = sc,
+                    rotationDegrees = rot,
+                    opacity = op,
+                    blendMode = bm,
+                    startMs = st,
+                    durationMs = dur,
+                )
+            },
+            onReorderOverlay = viewModel::reorderOverlayLayer,
+            onDuplicateOverlay = viewModel::duplicateTrackItemById,
+            onDeleteOverlay = viewModel::deleteTrackItemById,
+        )
+    }
+
+    if (showMaskSheet) {
+        val selectedOverlay = state.selectedTrackItem?.takeIf {
+            it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer
+        }
+        val activeClip = resolveActiveMainClip()
+        val targetName = selectedOverlay?.label ?: activeClip?.displayName ?: "Layer"
+        val initialMask = selectedOverlay?.parsedMask() ?: activeClip?.parsedMask() ?: com.example.data.model.LayerMaskSpec.NONE
+        MaskEditorSheet(
+            targetName = targetName,
+            initialMask = initialMask,
+            onDismiss = { showMaskSheet = false },
+            onApplyMask = { spec ->
+                viewModel.applyMaskToTarget(
+                    clipId = if (selectedOverlay == null) activeClip?.id else null,
+                    trackItemId = selectedOverlay?.id,
+                    mask = spec,
+                )
+            },
+        )
+    }
+
+    if (showKeyframeSheet) {
+        val selectedLayer = state.selectedTrackItem?.takeIf { it.trackType != TrackType.AUDIO.id }
+        val activeClip = resolveActiveMainClip()
+        if (selectedLayer != null) {
+            KeyframeStudioSheet(
+                targetName = selectedLayer.label,
+                layerDurationMs = selectedLayer.durationMs,
+                initialLocalOffsetMs = (playbackSnapshot.positionMs - selectedLayer.startMs).coerceIn(0L, selectedLayer.durationMs),
+                initialTrack = selectedLayer.parsedKeyframes(),
+                basePosX = selectedLayer.posX,
+                basePosY = selectedLayer.posY,
+                baseScale = selectedLayer.scale,
+                baseRotationDeg = selectedLayer.rotationDegrees,
+                baseOpacity = selectedLayer.opacity,
+                onDismiss = { showKeyframeSheet = false },
+                onSeekLocalOffset = { offsetMs ->
+                    previewPlayer.seekToSequencePosition((selectedLayer.startMs + offsetMs).coerceAtLeast(0L))
+                },
+                onSaveKeyframes = { updatedTrack ->
+                    viewModel.updateKeyframesForTarget(
+                        clipId = null,
+                        trackItemId = selectedLayer.id,
+                        track = updatedTrack,
+                        feedback = "Saved ${updatedTrack.size} keyframe${if (updatedTrack.size == 1) "" else "s"} on ${selectedLayer.label}",
+                    )
+                },
+            )
+        } else if (activeClip != null) {
+            var clipTimelineStartMs = 0L
+            for (c in state.clips) {
+                if (c.id == activeClip.id) break
+                clipTimelineStartMs += c.durationMs
+            }
+            KeyframeStudioSheet(
+                targetName = activeClip.displayName,
+                layerDurationMs = activeClip.durationMs,
+                initialLocalOffsetMs = playbackSnapshot.activeClipOffsetMs.coerceIn(0L, activeClip.durationMs),
+                initialTrack = activeClip.parsedKeyframes(),
+                basePosX = 0.5f,
+                basePosY = 0.5f,
+                baseScale = 1f,
+                baseRotationDeg = activeClip.editRotationDegrees,
+                baseOpacity = activeClip.opacity,
+                onDismiss = { showKeyframeSheet = false },
+                onSeekLocalOffset = { offsetMs ->
+                    previewPlayer.seekToSequencePosition((clipTimelineStartMs + offsetMs).coerceAtLeast(0L))
+                },
+                onSaveKeyframes = { updatedTrack ->
+                    viewModel.updateKeyframesForTarget(
+                        clipId = activeClip.id,
+                        trackItemId = null,
+                        track = updatedTrack,
+                        feedback = "Saved ${updatedTrack.size} keyframe${if (updatedTrack.size == 1) "" else "s"} on ${activeClip.displayName}",
+                    )
+                },
+            )
+        } else {
+            showKeyframeSheet = false
+        }
+    }
+
+    if (showRemoveBgSheet) {
+        val selectedOverlay = state.selectedTrackItem?.takeIf {
+            it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer
+        }
+        val activeClip = resolveActiveMainClip()
+        val targetName = selectedOverlay?.label ?: activeClip?.displayName ?: "Layer"
+        val initialCfg = selectedOverlay?.parsedRemoveBg()
+            ?: activeClip?.parsedRemoveBg()
+            ?: com.example.data.model.RemoveBgConfig.OFF
+        RemoveBgSheet(
+            targetName = targetName,
+            sourceClip = if (selectedOverlay == null) activeClip else null,
+            sourceClipOffsetMs = playbackSnapshot.activeClipOffsetMs,
+            sourceOverlayItem = selectedOverlay,
+            initialConfig = initialCfg,
+            onDismiss = { showRemoveBgSheet = false },
+            onCommitRemoveBg = { bitmap, cfg ->
+                viewModel.commitRemoveBg(
+                    clipId = if (selectedOverlay == null) activeClip?.id else null,
+                    trackItemId = selectedOverlay?.id,
+                    processedBitmap = bitmap,
+                    config = cfg,
+                )
             },
         )
     }

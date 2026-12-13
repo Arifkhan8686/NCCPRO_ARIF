@@ -57,6 +57,14 @@ data class TimelineTrackItemEntity(
     val zOrder: Int = 0,
     val flipHorizontal: Boolean = false,
     val isLocked: Boolean = false,
+    // 3D Animation System layer payload
+    val threeDPayload: String = "",
+    // Essential Editing Tools: Overlay Opacity & Blend Mode, Mask, Diamond Keyframes, Remove BG
+    val opacity: Float = 1f,
+    val blendMode: String = "normal",
+    val maskData: String = "",
+    val keyframesData: String = "",
+    val removeBgData: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
 ) {
     val endMs: Long
@@ -67,6 +75,39 @@ data class TimelineTrackItemEntity(
 
     val isCartoonLayer: Boolean
         get() = cartoonPayload.isNotBlank()
+
+    val isThreeDLayer: Boolean
+        get() = threeDPayload.isNotBlank()
+
+    val hasMask: Boolean
+        get() = parsedMask().isActive
+
+    val hasKeyframes: Boolean
+        get() = parsedKeyframes().size > 0
+
+    val hasRemoveBg: Boolean
+        get() = parsedRemoveBg().enabled
+
+    fun parsedBlendMode(): com.example.data.model.OverlayBlendMode =
+        com.example.data.model.OverlayBlendMode.fromId(blendMode)
+
+    fun parsedMask(): com.example.data.model.LayerMaskSpec =
+        com.example.data.model.LayerMaskSpec.fromJsonString(maskData)
+
+    fun parsedKeyframes(): com.example.data.model.LayerKeyframeTrack =
+        com.example.data.model.LayerKeyframeTrack.fromJsonString(keyframesData)
+
+    fun parsedRemoveBg(): com.example.data.model.RemoveBgConfig =
+        com.example.data.model.RemoveBgConfig.fromJsonString(removeBgData)
+
+    fun effectiveOverlayDisplayUri(): String {
+        val rm = parsedRemoveBg()
+        return if (rm.enabled && !rm.previewOriginal && rm.processedUri.isNotBlank()) {
+            rm.processedUri
+        } else {
+            content
+        }
+    }
 
     fun parsedCartoonSpec(): com.example.cartoon.CartoonLayerSpec? {
         if (cartoonPayload.isBlank()) return null
@@ -82,6 +123,17 @@ data class TimelineTrackItemEntity(
             flipHorizontalOverride = flipHorizontal,
             zOrderOverride = zOrder,
             lockedOverride = isLocked,
+        )
+    }
+
+    fun parsedThreeDSpec(): com.example.threed.ThreeDLayerSpec? {
+        if (threeDPayload.isBlank()) return null
+        return com.example.threed.ThreeDLayerSpec.fromJsonString(
+            json = threeDPayload,
+            linkedTrackItemId = id,
+            startMs = startMs,
+            durationMs = durationMs,
+            zOrderOverride = zOrder,
         )
     }
 

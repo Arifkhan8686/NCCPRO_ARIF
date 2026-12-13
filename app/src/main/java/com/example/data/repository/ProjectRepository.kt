@@ -179,7 +179,17 @@ class ProjectRepository(
         }
 
         val now = System.currentTimeMillis()
-        val splitPointInSource = clip.trimStartMs + offsetInClipMs
+        val splitPointInSource = if (clip.mediaType == MediaType.VIDEO.id) {
+            val sourceDelta = clip.parsedSpeedCurve().sourceOffsetForTimelineOffset(
+                timelineOffsetMs = offsetInClipMs,
+                sourceSpanMs = clip.trimmedSourceSpanMs,
+                isReversed = false,
+            )
+            (clip.trimStartMs + sourceDelta)
+                .coerceIn(clip.trimStartMs + 150L, (clip.effectiveTrimEndMs - 150L).coerceAtLeast(clip.trimStartMs + 150L))
+        } else {
+            clip.trimStartMs + offsetInClipMs
+        }
         val firstPart = clip.copy(
             durationMs = offsetInClipMs,
             trimEndMs = splitPointInSource,
@@ -210,10 +220,12 @@ class ProjectRepository(
             val maxSource = clip.effectiveSourceDurationMs.coerceAtLeast(minDuration)
             val clampedStart = newTrimStartMs.coerceIn(0L, (maxSource - minDuration).coerceAtLeast(0L))
             val clampedEnd = newTrimEndMs.coerceIn(clampedStart + minDuration, maxSource)
+            val newSourceSpan = (clampedEnd - clampedStart).coerceAtLeast(minDuration)
+            val outDuration = clip.parsedSpeedCurve().computeOutputDurationMs(newSourceSpan)
             clip.copy(
                 trimStartMs = clampedStart,
                 trimEndMs = clampedEnd,
-                durationMs = clampedEnd - clampedStart,
+                durationMs = outDuration,
             )
         } else {
             val newDuration = (newTrimEndMs - newTrimStartMs).coerceIn(500L, 20_000L)
@@ -352,9 +364,14 @@ class ProjectRepository(
         adjustments: com.example.data.model.VideoAdjustments,
     ) {
         val clip = mediaClipDao.getClipById(clipId) ?: return
-        val clampedSpeed = adjustments.speed.coerceIn(0.25f, 4.0f)
+        val speedCurve = adjustments.resolvedSpeedCurve()
+        val effectiveAvgSpeed = if (speedCurve.isUniform) {
+            adjustments.speed.coerceIn(0.25f, 4.0f)
+        } else {
+            speedCurve.averageSpeed.coerceIn(0.25f, 4.0f)
+        }
         val newDurationMs = if (clip.mediaType == MediaType.VIDEO.id) {
-            (clip.trimmedSourceSpanMs / clampedSpeed).toLong().coerceAtLeast(300L)
+            speedCurve.computeOutputDurationMs(clip.trimmedSourceSpanMs)
         } else {
             clip.durationMs
         }
@@ -375,7 +392,8 @@ class ProjectRepository(
                 editRotationDegrees = adjustments.rotationDegrees.coerceIn(-180f, 360f),
                 flipHorizontal = adjustments.flipHorizontal,
                 flipVertical = adjustments.flipVertical,
-                speed = clampedSpeed,
+                speed = effectiveAvgSpeed,
+                speedCurveData = if (speedCurve.isUniform) "" else speedCurve.serialize(),
                 isReversed = adjustments.isReversed,
             )
         )
@@ -556,6 +574,69 @@ class ProjectRepository(
         val id = timelineTrackItemDao.insertItem(item)
         syncProjectSummary(projectId)
         return id
+    }
+
+    suspend fun addReelCutoutTrackItem(
+        projectId: Long,
+        label: String,
+        uri: String,
+        startMs: Long,
+        durationMs: Long,
+        posX: Float,
+        posY: Float,
+        scale: Float,
+        cutoutStyleId: String,
+        cutoutAccentArgb: Long,
+        cutoutMotionId: String,
+    ): Long {
+        val item = TimelineTrackItemEntity(
+            projectId = projectId,
+            trackType = TrackType.OVERLAY.id,
+            label = label.ifBlank { "Reel Cutout" },
+            content = uri,
+            originalContent = uri,
+            startMs = startMs.coerceAtLeast(0L),
+            durationMs = durationMs.coerceIn(500L, 60_000L),
+            posX = posX.coerceIn(0.05f, 0.95f),
+            posY = posY.coerceIn(0.05f, 0.95f),
+            scale = scale.coerceIn(0.35f, 2.2f),
+            cutoutStyleId = cutoutStyleId,
+            cutoutAccentArgb = cutoutAccentArgb,
+            cutoutMotionId = cutoutMotionId,
+        )
+        val id = timelineTrackItemDao.insertItem(item)
+        syncProjectSummary(projectId)
+        return id
+    }
+
+    suspend fun updateReelCutoutTrackItem(
+        projectId: Long,
+        itemId: Long,
+        label: String,
+        uri: String,
+        durationMs: Long,
+        posX: Float,
+        posY: Float,
+        scale: Float,
+        cutoutStyleId: String,
+        cutoutAccentArgb: Long,
+        cutoutMotionId: String,
+    ) {
+        val existing = timelineTrackItemDao.getTrackItems(projectId).firstOrNull { it.id == itemId } ?: return
+        timelineTrackItemDao.updateItem(
+            existing.copy(
+                label = label.ifBlank { existing.label },
+                content = uri,
+                durationMs = durationMs.coerceIn(500L, 60_000L),
+                posX = posX.coerceIn(0.05f, 0.95f),
+                posY = posY.coerceIn(0.05f, 0.95f),
+                scale = scale.coerceIn(0.35f, 2.2f),
+                cutoutStyleId = cutoutStyleId,
+                cutoutAccentArgb = cutoutAccentArgb,
+                cutoutMotionId = cutoutMotionId,
+            )
+        )
+        syncProjectSummary(projectId)
     }
 
     suspend fun addAudioTrackItem(
@@ -883,6 +964,78 @@ class ProjectRepository(
     suspend fun removeTrackItem(projectId: Long, itemId: Long) {
         timelineTrackItemDao.deleteItemById(itemId)
         syncProjectSummary(projectId)
+    }
+
+    // --- Cartoon Video Maker Persistence (V1 Scene Background + OVL/STK/TXT Cartoon Layers) ---
+
+    suspend fun saveCartoonSceneToTimeline(
+        projectId: Long,
+        backgroundAsset: ImportedMediaAsset?,
+        replaceFirstClipWithBackground: Boolean,
+        cartoonLayers: List<com.example.cartoon.CartoonLayerSpec>,
+    ): List<Long> {
+        if (backgroundAsset != null) {
+            val existingClips = mediaClipDao.getClipsForProject(projectId)
+            if (existingClips.isEmpty()) {
+                addImportedClips(projectId, listOf(backgroundAsset))
+            } else if (replaceFirstClipWithBackground) {
+                val first = existingClips.first()
+                mediaClipDao.updateClip(
+                    first.copy(
+                        uri = backgroundAsset.uri,
+                        displayName = backgroundAsset.displayName,
+                        mediaType = backgroundAsset.mediaType.id,
+                        durationMs = backgroundAsset.durationMs,
+                        sourceDurationMs = backgroundAsset.durationMs,
+                        trimStartMs = 0L,
+                        trimEndMs = backgroundAsset.durationMs,
+                        width = backgroundAsset.width,
+                        height = backgroundAsset.height,
+                        fileSizeBytes = backgroundAsset.fileSizeBytes,
+                        hasAudio = backgroundAsset.hasAudio,
+                    )
+                )
+            }
+        }
+
+        // Remove previous cartoon layers so z-order, edits, and deletions stay cleanly synced
+        // while preserving all non-cartoon OVL/TXT/STK/AUD tracks (Reel Cutouts, captions, voiceovers, music).
+        val existingItems = timelineTrackItemDao.getTrackItems(projectId)
+        existingItems.filter { it.isCartoonLayer }.forEach { old ->
+            timelineTrackItemDao.deleteItemById(old.id)
+        }
+
+        val now = System.currentTimeMillis()
+        val insertedIds = mutableListOf<Long>()
+        cartoonLayers.sortedBy { it.zOrder }.forEachIndexed { idx, layer ->
+            val normalized = layer.copy(zOrder = idx)
+            val contentSummary = when (normalized.layerType) {
+                com.example.cartoon.CartoonLayerType.SPEECH_BUBBLE -> normalized.bubbleText
+                com.example.cartoon.CartoonLayerType.PROP -> normalized.propType.label
+                com.example.cartoon.CartoonLayerType.CHARACTER -> normalized.characterStyle.label
+            }
+            val entity = TimelineTrackItemEntity(
+                projectId = projectId,
+                trackType = normalized.layerType.trackTypeId,
+                label = normalized.label.ifBlank { contentSummary },
+                content = contentSummary,
+                startMs = normalized.startMs.coerceAtLeast(0L),
+                durationMs = normalized.durationMs.coerceAtLeast(300L),
+                posX = normalized.posX.coerceIn(0.05f, 0.95f),
+                posY = normalized.posY.coerceIn(0.05f, 0.95f),
+                scale = normalized.scale.coerceIn(0.35f, 2.5f),
+                rotationDegrees = normalized.rotationDeg.coerceIn(-180f, 180f),
+                cartoonPayload = normalized.toJsonString(),
+                zOrder = idx,
+                flipHorizontal = normalized.flipHorizontal,
+                isLocked = normalized.isLocked,
+                createdAtMs = now + idx,
+            )
+            insertedIds.add(timelineTrackItemDao.insertItem(entity))
+        }
+
+        syncProjectSummary(projectId)
+        return insertedIds
     }
 
     // --- Project Management ---

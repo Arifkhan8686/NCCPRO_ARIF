@@ -17,12 +17,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +82,7 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenAiStudio: (String) -> Unit,
+    onLaunchCartoonStudio: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -203,6 +210,67 @@ fun HomeScreen(
                     },
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
+            }
+
+            // Featured Cartoon Video Maker Studio Launch Card
+            item(key = "cartoon_maker_banner") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = NavyCard,
+                    border = BorderStroke(1.dp, ProGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clickable(onClick = onLaunchCartoonStudio)
+                        .testTag("home_cartoon_maker_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        ElectricBlue.copy(alpha = 0.22f),
+                                        ProGold.copy(alpha = 0.12f),
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(ProGold.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Face,
+                                contentDescription = "Cartoon Video Maker",
+                                tint = ProGold,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Cartoon Video Maker Studio",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "2D Characters · Expressions · Lip-Sync · Props · Scenes",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ProGold,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open Cartoon Studio",
+                            tint = ProGold,
+                        )
+                    }
+                }
             }
 
             // Trending Templates Horizontal Strip

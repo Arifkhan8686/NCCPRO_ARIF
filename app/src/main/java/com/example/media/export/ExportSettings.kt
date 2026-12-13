@@ -104,12 +104,13 @@ data class ExportSettings(
     fun totalExportDurationMs(timelineDurationMs: Long): Long {
         val base = timelineDurationMs.coerceAtLeast(0L)
         if (base <= 0L) return 0L
-        return base + outroConfig.durationMs
+        return base + outroConfig.enforced().durationMs
     }
 
     /**
-     * Resolves exact MediaCodec-aligned (multiple of 16) output dimensions honoring both
-     * the chosen target resolution tier and the project's aspect ratio.
+     * Resolves exact MediaCodec-safe even dimensions (divisible by 2) honoring both
+     * the chosen target resolution tier (480p, 720p, 1080p, 2K, 4K) and aspect ratio.
+     * Prevents non-standard 16px inflation (e.g. 1080 -> 1088) that triggers encoder/frame errors.
      */
     fun resolveOutputDimensions(): ExportDimensions {
         val longEdge = resolution.width
@@ -122,8 +123,8 @@ data class ExportSettings(
             AspectRatioPreset.RATIO_3_4 -> shortEdge to ((shortEdge * 4f) / 3f).roundToInt()
         }
         return ExportDimensions(
-            width = align16(rawPair.first).coerceAtLeast(256),
-            height = align16(rawPair.second).coerceAtLeast(256),
+            width = alignEven(rawPair.first).coerceAtLeast(256),
+            height = alignEven(rawPair.second).coerceAtLeast(256),
         )
     }
 
@@ -204,7 +205,7 @@ data class ExportSettings(
                 format = ExportFormat.MP4_H264_AAC,
                 useHardwareEncoder = hardwareEnabled,
                 aspectRatio = aspectRatio,
-                outroConfig = outroConfig,
+                outroConfig = outroConfig.enforced(),
             ).clampToDeviceCapabilities(capabilities)
 
             return base.copy(
@@ -270,9 +271,9 @@ data class ExportSettings(
             )
         }
 
-        private fun align16(value: Int): Int {
-            val remainder = value % 16
-            return if (remainder == 0) value else value + (16 - remainder)
+        fun alignEven(value: Int): Int {
+            val safe = value.coerceAtLeast(2)
+            return if (safe % 2 == 0) safe else safe - 1
         }
     }
 }

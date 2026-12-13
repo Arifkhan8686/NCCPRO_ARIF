@@ -40,7 +40,6 @@ import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Crop
-import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
@@ -143,13 +142,14 @@ class VideoRenderer(private val context: Context) {
             return
         }
 
-        val outDims = settings.resolveOutputDimensions()
+        val enforcedSettings = settings.copy(outroConfig = settings.outroConfig.enforced())
+        val outDims = enforcedSettings.resolveOutputDimensions()
         val exportDir = File(context.filesDir, "exports").apply { if (!exists()) mkdirs() }
         val sanitizedTitle = input.projectTitle
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
             .take(28)
             .ifBlank { "NCC_Pro_Video" }
-        val fileName = "${sanitizedTitle}_${settings.resolution.shortLabel}_${settings.fps}fps_${System.currentTimeMillis()}.${settings.format.containerExtension}"
+        val fileName = "${sanitizedTitle}_${enforcedSettings.resolution.shortLabel}_${enforcedSettings.fps}fps_${System.currentTimeMillis()}.${enforcedSettings.format.containerExtension}"
         val outFile = File(exportDir, fileName)
         activeOutputFile = outFile
 
@@ -157,9 +157,10 @@ class VideoRenderer(private val context: Context) {
         val secondaryAudioItems = input.trackItems.filter {
             it.trackType == TrackType.AUDIO.id && !it.isMuted && it.content.isNotBlank()
         }
-        val mainClipsDurationMs = orderedClips.sumOf { it.durationMs.coerceAtLeast(300L) }
-        val outroConfig = settings.outroConfig
-        val outroDurationMs = outroConfig.durationMs
+        val cleanSourceClips = orderedClips.filterNot { it.uri.contains("outro_carrier_") }
+        val mainClipsDurationMs = cleanSourceClips.sumOf { it.durationMs.coerceAtLeast(300L) }
+        val outroConfig = enforcedSettings.outroConfig.enforced()
+        val outroDurationMs = OutroConfig.MANDATORY_DURATION_MS
         val effectiveDurationMs = max(mainClipsDurationMs, input.totalDurationMs.coerceAtLeast(500L)) + outroDurationMs
 
         var mixedStemFile: File? = null
@@ -169,7 +170,8 @@ class VideoRenderer(private val context: Context) {
                 TimelineAudioMixer.mixSecondaryTracksToWav(
                     context = context,
                     audioItems = secondaryAudioItems,
-                    totalDurationMs = mainClipsDurationMs.coerceAtLeast(500L),
+                    // Pad clean silence through the mandatory 3s outro so audio & video EOS stay perfectly synced
+                    totalDurationMs = effectiveDurationMs.coerceAtLeast(500L),
                     isCancelledCheck = { isCancelled },
                 )
             }
@@ -180,55 +182,103 @@ class VideoRenderer(private val context: Context) {
             }
         }
 
-        // Step 2: Prepare Outro carrier (when enabled) & preload overlay bitmaps/fonts on IO thread
-        callback.onStageChanged("Preparing multi-track visual layers & effects…", 0.12f)
-        val outroCarrierFile: File? = if (outroConfig.enabled && outroDurationMs > 0L) {
-            withContext(Dispatchers.IO) {
-                OutroFramePainter.ensureOutroCarrierPng(context, outroConfig.backgroundStyle)
-            }
-        } else {
-            null
+        // Step 2: Launch primary Media3 Transformer pass with automatic safe MediaCodec fallback on frame-processing errors
+        launchRenderPass(
+            orderedClips = cleanSourceClips,
+            trackItems = input.trackItems,
+            mixedStemFile = mixedStemFile,
+            mainClipsDurationMs = mainClipsDurationMs,
+            effectiveDurationMs = effectiveDurationMs,
+            outFile = outFile,
+            fileName = fileName,
+            passSettings = enforcedSettings,
+            isFallbackPass = false,
+            callback = callback,
+        )
+    }
+
+    private suspend fun launchRenderPass(
+        orderedClips: List<MediaClipEntity>,
+        trackItems: List<TimelineTrackItemEntity>,
+        mixedStemFile: File?,
+        mainClipsDurationMs: Long,
+        effectiveDurationMs: Long,
+        outFile: File,
+        fileName: String,
+        passSettings: ExportSettings,
+        isFallbackPass: Boolean,
+        callback: RenderProgressCallback,
+    ) {
+        val enforcedOutro = passSettings.outroConfig.enforced()
+        val outDims = passSettings.resolveOutputDimensions()
+        val evenW = ExportSettings.alignEven(outDims.width).coerceAtLeast(256)
+        val evenH = ExportSettings.alignEven(outDims.height).coerceAtLeast(256)
+        val alignedDims = ExportDimensions(width = evenW, height = evenH)
+
+        callback.onStageChanged(
+            if (isFallbackPass) {
+                "Switching to Safe Compatibility Encoder (${passSettings.resolution.shortLabel} @ ${passSettings.fps} FPS)…"
+            } else {
+                "Preparing multi-track visual layers & mandatory 3s outro…"
+            },
+            0.12f,
+        )
+
+        val outroCarrierFile: File = withContext(Dispatchers.IO) {
+            OutroFramePainter.ensureOutroCarrierPng(
+                context = context,
+                style = enforcedOutro.backgroundStyle,
+                targetWidth = evenW,
+                targetHeight = evenH,
+            )
         }
+
         val compositeOverlay = withContext(Dispatchers.IO) {
             TimelineCompositeOverlay.create(
                 context = context,
                 clips = orderedClips,
-                trackItems = input.trackItems,
-                outputWidth = outDims.width,
-                outputHeight = outDims.height,
+                trackItems = trackItems,
+                outputWidth = evenW,
+                outputHeight = evenH,
                 outroStartMs = mainClipsDurationMs,
-                outroConfig = outroConfig,
+                outroConfig = enforcedOutro,
             )
         }
         activeOverlay = compositeOverlay
         if (isCancelled) {
             compositeOverlay.release()
+            activeOverlay = null
             cleanupTempFiles(deleteOutput = true)
             return
         }
 
-        // Step 3: Build Media3 Composition & launch hardware/platform Transformer on Main Looper
         withContext(Dispatchers.Main) {
             if (isCancelled) {
                 compositeOverlay.release()
+                activeOverlay = null
                 cleanupTempFiles(deleteOutput = true)
                 return@withContext
             }
 
             try {
+                if (outFile.exists()) {
+                    runCatching { outFile.delete() }
+                }
+
                 val composition = buildComposition(
                     orderedClips = orderedClips,
                     mixedAudioStemFile = mixedStemFile,
                     compositeOverlay = compositeOverlay,
                     outroCarrierFile = outroCarrierFile,
-                    outDims = outDims,
-                    settings = settings,
+                    outDims = alignedDims,
+                    settings = passSettings,
+                    isSafeFallback = isFallbackPass,
                 )
 
                 val encoderFactory = DefaultEncoderFactory.Builder(context)
                     .setRequestedVideoEncoderSettings(
                         VideoEncoderSettings.Builder()
-                            .setBitrate(settings.videoBitrateBps)
+                            .setBitrate(passSettings.videoBitrateBps)
                             .build()
                     )
                     .setEnableFallback(true)
@@ -238,7 +288,7 @@ class VideoRenderer(private val context: Context) {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         stopProgressPolling()
                         activeTransformer = null
-                        compositeOverlay.release()
+                        runCatching { compositeOverlay.release() }
                         activeOverlay = null
                         cleanupTempFiles(deleteOutput = false)
 
@@ -255,7 +305,7 @@ class VideoRenderer(private val context: Context) {
                             effectiveDurationMs
                         }
                         if (!outFile.exists() || actualBytes < 1024L) {
-                            callback.onError("Export produced an empty file. Please try H.264 or a lower resolution.", null)
+                            callback.onError("Export produced an empty file. Please try H.264 or 1080p.", null)
                             return
                         }
 
@@ -267,10 +317,10 @@ class VideoRenderer(private val context: Context) {
                                 outputUriString = Uri.fromFile(outFile).toString(),
                                 fileSizeBytes = actualBytes,
                                 durationMs = actualDurationMs,
-                                width = exportResult.width.takeIf { it > 0 } ?: outDims.width,
-                                height = exportResult.height.takeIf { it > 0 } ?: outDims.height,
+                                width = exportResult.width.takeIf { it > 0 } ?: alignedDims.width,
+                                height = exportResult.height.takeIf { it > 0 } ?: alignedDims.height,
                                 averageVideoBitrateBps = exportResult.averageVideoBitrate.takeIf { it > 0 }
-                                    ?: settings.videoBitrateBps,
+                                    ?: passSettings.videoBitrateBps,
                             )
                         )
                     }
@@ -282,35 +332,73 @@ class VideoRenderer(private val context: Context) {
                     ) {
                         stopProgressPolling()
                         activeTransformer = null
-                        compositeOverlay.release()
+                        runCatching { compositeOverlay.release() }
                         activeOverlay = null
+                        runCatching { if (outFile.exists()) outFile.delete() }
+
+                        if (isCancelled) {
+                            cleanupTempFiles(deleteOutput = true)
+                            return
+                        }
+
+                        val isRetryableFrameOrCodecError = !isFallbackPass && (
+                            exportException.errorCode == ExportException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
+                                exportException.errorCode == ExportException.ERROR_CODE_ENCODING_FAILED ||
+                                exportException.errorCode == ExportException.ERROR_CODE_ENCODER_INIT_FAILED ||
+                                exportException.errorCode == ExportException.ERROR_CODE_MUXING_FAILED
+                            )
+
+                        if (isRetryableFrameOrCodecError) {
+                            val fallbackSettings = buildSafeFallbackSettings(passSettings)
+                            mainHandler.post {
+                                if (isCancelled) {
+                                    cleanupTempFiles(deleteOutput = true)
+                                    return@post
+                                }
+                                launchFallbackSync(
+                                    orderedClips = orderedClips,
+                                    trackItems = trackItems,
+                                    mixedStemFile = mixedStemFile,
+                                    mainClipsDurationMs = mainClipsDurationMs,
+                                    effectiveDurationMs = effectiveDurationMs,
+                                    outFile = outFile,
+                                    fileName = fileName,
+                                    fallbackSettings = fallbackSettings,
+                                    callback = callback,
+                                )
+                            }
+                            return
+                        }
+
                         cleanupTempFiles(deleteOutput = true)
-                        if (isCancelled) return
-                        callback.onError(mapExportException(exportException, settings), exportException)
+                        callback.onError(mapExportException(exportException, passSettings), exportException)
                     }
                 }
 
                 val transformer = Transformer.Builder(context)
-                    .setVideoMimeType(settings.format.videoMimeType)
-                    .setAudioMimeType(settings.format.audioMimeType)
+                    .setVideoMimeType(passSettings.format.videoMimeType)
+                    .setAudioMimeType(passSettings.format.audioMimeType)
                     .setEncoderFactory(encoderFactory)
                     .addListener(listener)
                     .build()
 
                 activeTransformer = transformer
-                callback.onStageChanged("Encoding ${settings.resolution.shortLabel} @ ${settings.fps} FPS…", 0.15f)
+                callback.onStageChanged(
+                    "Encoding ${passSettings.resolution.shortLabel} (${alignedDims.label}) @ ${passSettings.fps} FPS…",
+                    0.15f,
+                )
                 transformer.start(composition, outFile.absolutePath)
-                startProgressPolling(transformer, settings, callback)
+                startProgressPolling(transformer, passSettings, callback)
             } catch (oom: OutOfMemoryError) {
-                compositeOverlay.release()
+                runCatching { compositeOverlay.release() }
                 activeOverlay = null
                 cleanupTempFiles(deleteOutput = true)
                 callback.onError(
-                    "Insufficient memory for ${settings.resolution.label} export. Try 1080p or 720p and close background apps.",
+                    "Insufficient memory for ${passSettings.resolution.label} export. Try 1080p or 720p and close background apps.",
                     oom,
                 )
             } catch (t: Throwable) {
-                compositeOverlay.release()
+                runCatching { compositeOverlay.release() }
                 activeOverlay = null
                 cleanupTempFiles(deleteOutput = true)
                 callback.onError(
@@ -319,6 +407,170 @@ class VideoRenderer(private val context: Context) {
                 )
             }
         }
+    }
+
+    /**
+     * Dispatches the single safe MediaCodec compatibility retry when a device encoder
+     * (e.g. MediaTek c2.mtk.avc.encoder on 4K portrait 2160x3840) rejects Pass 1 frame processing.
+     */
+    private fun launchFallbackSync(
+        orderedClips: List<MediaClipEntity>,
+        trackItems: List<TimelineTrackItemEntity>,
+        mixedStemFile: File?,
+        mainClipsDurationMs: Long,
+        effectiveDurationMs: Long,
+        outFile: File,
+        fileName: String,
+        fallbackSettings: ExportSettings,
+        callback: RenderProgressCallback,
+    ) {
+        val fallbackDims = fallbackSettings.resolveOutputDimensions()
+        val evenW = ExportSettings.alignEven(fallbackDims.width).coerceAtLeast(256)
+        val evenH = ExportSettings.alignEven(fallbackDims.height).coerceAtLeast(256)
+        val alignedDims = ExportDimensions(evenW, evenH)
+        val enforcedOutro = fallbackSettings.outroConfig.enforced()
+
+        callback.onStageChanged(
+            "Applying safe MediaCodec fallback (${fallbackSettings.resolution.shortLabel} · ${fallbackSettings.fps} FPS)…",
+            0.16f,
+        )
+
+        val outroCarrierFile = OutroFramePainter.ensureOutroCarrierPng(
+            context = context,
+            style = enforcedOutro.backgroundStyle,
+            targetWidth = evenW,
+            targetHeight = evenH,
+        )
+        val overlay = TimelineCompositeOverlay.create(
+            context = context,
+            clips = orderedClips,
+            trackItems = trackItems,
+            outputWidth = evenW,
+            outputHeight = evenH,
+            outroStartMs = mainClipsDurationMs,
+            outroConfig = enforcedOutro,
+        )
+        activeOverlay = overlay
+
+        try {
+            val composition = buildComposition(
+                orderedClips = orderedClips,
+                mixedAudioStemFile = mixedStemFile,
+                compositeOverlay = overlay,
+                outroCarrierFile = outroCarrierFile,
+                outDims = alignedDims,
+                settings = fallbackSettings,
+                isSafeFallback = true,
+            )
+
+            val encoderFactory = DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(
+                    VideoEncoderSettings.Builder()
+                        .setBitrate(fallbackSettings.videoBitrateBps)
+                        .build()
+                )
+                .setEnableFallback(true)
+                .build()
+
+            val listener = object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    stopProgressPolling()
+                    activeTransformer = null
+                    runCatching { overlay.release() }
+                    activeOverlay = null
+                    cleanupTempFiles(deleteOutput = false)
+
+                    if (isCancelled) {
+                        runCatching { outFile.delete() }
+                        return
+                    }
+                    val actualBytes = outFile.takeIf { it.exists() }?.length()
+                        ?: exportResult.fileSizeBytes.coerceAtLeast(0L)
+                    val actualDurationMs = if (exportResult.durationMs != C.TIME_UNSET && exportResult.durationMs > 0L) {
+                        exportResult.durationMs
+                    } else {
+                        effectiveDurationMs
+                    }
+                    if (!outFile.exists() || actualBytes < 1024L) {
+                        callback.onError("Safe fallback export produced an empty file. Please retry with 720p H.264.", null)
+                        return
+                    }
+                    callback.onProgress(100, "Finalizing MP4 container…")
+                    callback.onCompleted(
+                        RenderCompletionInfo(
+                            outputFile = outFile,
+                            outputFileName = fileName,
+                            outputUriString = Uri.fromFile(outFile).toString(),
+                            fileSizeBytes = actualBytes,
+                            durationMs = actualDurationMs,
+                            width = exportResult.width.takeIf { it > 0 } ?: alignedDims.width,
+                            height = exportResult.height.takeIf { it > 0 } ?: alignedDims.height,
+                            averageVideoBitrateBps = exportResult.averageVideoBitrate.takeIf { it > 0 }
+                                ?: fallbackSettings.videoBitrateBps,
+                        )
+                    )
+                }
+
+                override fun onError(
+                    composition: Composition,
+                    exportResult: ExportResult,
+                    exportException: ExportException,
+                ) {
+                    stopProgressPolling()
+                    activeTransformer = null
+                    runCatching { overlay.release() }
+                    activeOverlay = null
+                    cleanupTempFiles(deleteOutput = true)
+                    if (isCancelled) return
+                    callback.onError(mapExportException(exportException, fallbackSettings), exportException)
+                }
+            }
+
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(ExportFormat.MP4_H264_AAC.videoMimeType)
+                .setAudioMimeType(ExportFormat.MP4_H264_AAC.audioMimeType)
+                .setEncoderFactory(encoderFactory)
+                .addListener(listener)
+                .build()
+
+            activeTransformer = transformer
+            transformer.start(composition, outFile.absolutePath)
+            startProgressPolling(transformer, fallbackSettings, callback)
+        } catch (t: Throwable) {
+            runCatching { overlay.release() }
+            activeOverlay = null
+            cleanupTempFiles(deleteOutput = true)
+            callback.onError(
+                t.message?.takeIf { it.isNotBlank() } ?: "Safe fallback export failed to initialize.",
+                t,
+            )
+        }
+    }
+
+    internal fun buildSafeFallbackSettings(original: ExportSettings): ExportSettings {
+        val safeResolution = when (original.resolution) {
+            com.example.core.ExportResolution.UHD_4K,
+            com.example.core.ExportResolution.QHD_2K -> com.example.core.ExportResolution.FHD_1080P
+            com.example.core.ExportResolution.FHD_1080P ->
+                if (original.fps > 30) com.example.core.ExportResolution.FHD_1080P else com.example.core.ExportResolution.HD_720P
+            else -> original.resolution
+        }
+        val safeFps = min(original.fps, 30)
+        val safeBitrate = ExportSettings.recommendedVideoBitrateMbps(
+            resolution = safeResolution,
+            fps = safeFps,
+            quality = ExportQualityPreset.BALANCED,
+            format = ExportFormat.MP4_H264_AAC,
+        ).coerceAtMost(12f)
+        return original.copy(
+            resolution = safeResolution,
+            fps = safeFps,
+            format = ExportFormat.MP4_H264_AAC,
+            qualityPreset = ExportQualityPreset.BALANCED,
+            videoBitrateMbps = safeBitrate,
+            audioBitrateKbps = min(original.audioBitrateKbps, 192),
+            outroConfig = original.outroConfig.enforced(),
+        )
     }
 
     fun cancelRender() {
@@ -339,22 +591,26 @@ class VideoRenderer(private val context: Context) {
         settings: ExportSettings,
         mixedAudioStemFile: File? = null,
     ): Composition {
-        val outDims = settings.resolveOutputDimensions()
+        val enforcedSettings = settings.copy(outroConfig = settings.outroConfig.enforced())
+        val outDims = enforcedSettings.resolveOutputDimensions()
+        val evenW = ExportSettings.alignEven(outDims.width).coerceAtLeast(256)
+        val evenH = ExportSettings.alignEven(outDims.height).coerceAtLeast(256)
         val cleanSourceClips = orderedClips.filterNot { it.uri.contains("outro_carrier_") }
         val mainDurationMs = cleanSourceClips.sumOf { it.durationMs.coerceAtLeast(300L) }
-        val outroCarrierFile = if (settings.outroConfig.enabled && settings.outroConfig.durationMs > 0L) {
-            OutroFramePainter.ensureOutroCarrierPng(context, settings.outroConfig.backgroundStyle)
-        } else {
-            null
-        }
+        val outroCarrierFile = OutroFramePainter.ensureOutroCarrierPng(
+            context = context,
+            style = enforcedSettings.outroConfig.backgroundStyle,
+            targetWidth = evenW,
+            targetHeight = evenH,
+        )
         val overlay = TimelineCompositeOverlay.create(
             context = context,
             clips = cleanSourceClips,
             trackItems = trackItems,
-            outputWidth = outDims.width,
-            outputHeight = outDims.height,
+            outputWidth = evenW,
+            outputHeight = evenH,
             outroStartMs = mainDurationMs,
-            outroConfig = settings.outroConfig,
+            outroConfig = enforcedSettings.outroConfig,
         )
         return try {
             buildComposition(
@@ -362,8 +618,9 @@ class VideoRenderer(private val context: Context) {
                 mixedAudioStemFile = mixedAudioStemFile,
                 compositeOverlay = overlay,
                 outroCarrierFile = outroCarrierFile,
-                outDims = outDims,
-                settings = settings,
+                outDims = ExportDimensions(evenW, evenH),
+                settings = enforcedSettings,
+                isSafeFallback = false,
             )
         } finally {
             overlay.release()
@@ -377,8 +634,9 @@ class VideoRenderer(private val context: Context) {
         outroCarrierFile: File?,
         outDims: ExportDimensions,
         settings: ExportSettings,
+        isSafeFallback: Boolean = false,
     ): Composition {
-        // Anti-duplication guard: filter out any accidental carrier URI and append at most 1 outro segment
+        // Anti-duplication guard: filter out any accidental carrier URI and append exactly 1 mandatory 3s outro
         val cleanSourceClips = orderedClips.filterNot { it.uri.contains("outro_carrier_") }
 
         val videoItems = cleanSourceClips.mapIndexed { index, clip ->
@@ -386,18 +644,20 @@ class VideoRenderer(private val context: Context) {
                 clip = clip,
                 clipIndex = index,
                 targetFps = settings.fps,
+                isSafeFallback = isSafeFallback,
             )
         }.toMutableList()
 
-        // Append automatic NCC PRO branded outro when enabled (matches resolution, FPS, and format)
-        val outroDurationMs = settings.outroConfig.durationMs
-        if (settings.outroConfig.enabled && outroDurationMs > 0L && outroCarrierFile != null && outroCarrierFile.exists()) {
+        // Always append mandatory 3s (3000ms) NCC PRO branded outro at the end of every exported video
+        val mandatoryOutroMs = OutroConfig.MANDATORY_DURATION_MS
+        if (outroCarrierFile != null && outroCarrierFile.exists()) {
             val outroMediaItem = MediaItem.Builder()
                 .setUri(Uri.fromFile(outroCarrierFile))
-                .setImageDurationMs(outroDurationMs)
+                .setImageDurationMs(mandatoryOutroMs)
                 .build()
             val outroEditedItem = EditedMediaItem.Builder(outroMediaItem)
                 .setFrameRate(settings.fps)
+                .setDurationUs(mandatoryOutroMs * 1_000L)
                 .setRemoveAudio(true)
                 .build()
             videoItems.add(outroEditedItem)
@@ -416,19 +676,24 @@ class VideoRenderer(private val context: Context) {
             sequences.add(audioSequence)
         }
 
+        val evenW = ExportSettings.alignEven(outDims.width).coerceAtLeast(256)
+        val evenH = ExportSettings.alignEven(outDims.height).coerceAtLeast(256)
+
         val compositionVideoEffects = mutableListOf<Effect>(
             Presentation.createForWidthAndHeight(
-                outDims.width,
-                outDims.height,
+                evenW,
+                evenH,
                 Presentation.LAYOUT_SCALE_TO_FIT,
             ),
-            FrameDropEffect.createDefaultFrameDropEffect(settings.fps.toFloat()),
         )
         if (compositeOverlay.hasDynamicContent) {
             compositionVideoEffects.add(OverlayEffect(listOf(compositeOverlay)))
         }
 
         return Composition.Builder(sequences)
+            // Normalize HDR / BT.2020 phone camera videos into uniform SDR OpenGL surface color format
+            // before OverlayEffect compositing and MediaCodec (e.g. c2.mtk.avc.encoder) encoding
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .setEffects(
                 Effects(
                     emptyList(),
@@ -442,6 +707,7 @@ class VideoRenderer(private val context: Context) {
         clip: MediaClipEntity,
         clipIndex: Int,
         targetFps: Int,
+        isSafeFallback: Boolean = false,
     ): EditedMediaItem {
         val isPhoto = clip.mediaType == MediaType.PHOTO.id
         val videoEffects = mutableListOf<Effect>()
@@ -474,15 +740,19 @@ class VideoRenderer(private val context: Context) {
             )
         }
 
-        // 3. Color Grading, Cinematic Filters, HDR & Blur (shared GPU effect builder)
-        videoEffects.addAll(VideoEffectBuilder.buildMedia3Effects(clip))
+        // 3. Color Grading, Cinematic Filters, HDR & Blur (skip heavy GPU blur in safe fallback mode)
+        if (!isSafeFallback) {
+            videoEffects.addAll(VideoEffectBuilder.buildMedia3Effects(clip))
+        }
 
         // 4. Keyframe Transition Motion, 3D Effects & Photo Ken Burns
         val transition = if (clipIndex > 0) TransitionType.fromId(clip.transitionType) else TransitionType.NONE
-        val needsMotion = transition != TransitionType.NONE ||
-            clip.effectId == "3d_orbit" ||
-            clip.effectId == "3d_cube_swing" ||
-            isPhoto
+        val needsMotion = !isSafeFallback && (
+            transition != TransitionType.NONE ||
+                clip.effectId == "3d_orbit" ||
+                clip.effectId == "3d_cube_swing" ||
+                isPhoto
+            )
         if (needsMotion) {
             videoEffects.add(
                 ClipMotionMatrixEffect(
@@ -496,13 +766,10 @@ class VideoRenderer(private val context: Context) {
             )
         }
 
-        // 5. Synchronized Speed Control (Video + Audio locked together via Media3 SpeedChangingEffect)
-        val clampedSpeed = clip.speed.coerceIn(0.25f, 4.0f)
-        if (!isPhoto && abs(clampedSpeed - 1f) > 0.02f) {
-            val speedProvider = object : SpeedProvider {
-                override fun getSpeed(timeUs: Long): Float = clampedSpeed
-                override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
-            }
+        // 5. Synchronized Variable Speed Curve / Uniform Speed (Video + Audio locked via Media3 SpeedChangingEffect)
+        val speedCurve = clip.parsedSpeedCurve()
+        if (!isPhoto && !speedCurve.isIdentity) {
+            val speedProvider = speedCurve.toMedia3SpeedProvider(clip.trimmedSourceSpanMs)
             val speedPair = Effects.createExperimentalSpeedChangingEffect(speedProvider)
             audioProcessors.add(speedPair.first)
             videoEffects.add(speedPair.second)
@@ -609,14 +876,16 @@ class VideoRenderer(private val context: Context) {
                 "Export stopped: Device ran out of storage space."
             raw.contains("OutOfMemory", ignoreCase = true) ->
                 "Export stopped: Insufficient memory for ${settings.resolution.label}. Try 1080p or 720p."
+            e.errorCode == ExportException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ->
+                "GPU frame processing could not complete at ${settings.resolution.label} (${settings.format.codecBadge}). Try 1080p Full HD @ 30 FPS with H.264."
             e.errorCode == ExportException.ERROR_CODE_ENCODING_FAILED ||
                 e.errorCode == ExportException.ERROR_CODE_ENCODER_INIT_FAILED ->
-                "Hardware encoder rejected ${settings.resolution.label} @ ${settings.fps} FPS (${settings.format.codecBadge}). Try H.264 or a lower bitrate."
+                "Hardware encoder rejected ${settings.resolution.label} @ ${settings.fps} FPS (${settings.format.codecBadge}). Try 1080p H.264 or a lower bitrate."
             e.errorCode == ExportException.ERROR_CODE_IO_FILE_NOT_FOUND ->
                 "One or more source media files are no longer accessible on disk."
             e.errorCode == ExportException.ERROR_CODE_MUXING_FAILED ->
                 "MP4 muxing failed while writing output file. Check free storage and retry."
-            else -> "Export failed (${e.errorCodeName}): ${raw.ifBlank { "Please retry with standard settings." }}"
+            else -> "Export failed (${e.errorCodeName}): ${raw.ifBlank { "Please retry with 1080p Full HD H.264." }}"
         }
     }
 }
@@ -1026,6 +1295,7 @@ private class TimelineCompositeOverlay private constructor(
     private val overlayHeight: Int,
     private val clipTimelineWindows: List<ClipTimelineWindow>,
     private val visualTrackItems: List<TimelineTrackItemEntity>,
+    private val audioTrackItems: List<TimelineTrackItemEntity>,
     private val preloadedOverlayBitmaps: Map<Long, Bitmap>,
     private val preloadedTypefaces: Map<String, Typeface>,
     private val outroStartMs: Long,
@@ -1039,16 +1309,16 @@ private class TimelineCompositeOverlay private constructor(
         val index: Int,
     )
 
-    val hasDynamicContent: Boolean = outroConfig.enabled ||
-        visualTrackItems.isNotEmpty() ||
-        clipTimelineWindows.any { win ->
-            (win.index > 0 && TransitionType.fromId(win.clip.transitionType) != TransitionType.NONE) ||
-                win.clip.effectId != "none" ||
-                StudioEffectsCatalog.filterById(win.clip.filterId).vignetteStrength > 0.01f ||
-                win.clip.opacity < 0.98f
-        }
+    // Mandatory 3s outro is always appended so overlay pass is always active
+    val hasDynamicContent: Boolean = true
 
-    private val emptyBitmap: Bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+    // CRITICAL FIX for ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED:
+    // emptyBitmap MUST match the exact (overlayWidth, overlayHeight) of bufferA/bufferB so
+    // Media3 BitmapOverlay never swaps texture dimensions mid-stream (e.g. 4x4 -> 720x1280).
+    private val bitmapLock = Any()
+    @Volatile
+    private var released: Boolean = false
+    private val emptyBitmap: Bitmap = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
     private val bufferA: Bitmap = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
     private val bufferB: Bitmap = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
     private val canvasA = Canvas(bufferA)
@@ -1060,15 +1330,18 @@ private class TimelineCompositeOverlay private constructor(
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        if (!hasDynamicContent) return emptyBitmap
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = synchronized(bitmapLock) {
+        if (released || emptyBitmap.isRecycled || bufferA.isRecycled || bufferB.isRecycled) {
+            return Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
+        }
 
         val timeMs = (presentationTimeUs / 1_000L).coerceAtLeast(0L)
+        val enforcedOutro = outroConfig.enforced()
 
-        // Render animated NCC PRO / ARIF SKP branded outro frames cleanly after the last clip
-        if (outroConfig.enabled && outroConfig.durationMs > 0L && timeMs >= outroStartMs) {
-            val outroElapsed = (timeMs - outroStartMs).coerceIn(0L, outroConfig.durationMs)
-            val progress = (outroElapsed.toFloat() / outroConfig.durationMs.toFloat()).coerceIn(0f, 1f)
+        // Always render mandatory 3s (3000ms) NCC PRO / ARIF SKP branded outro frames after the last clip
+        if (timeMs >= outroStartMs) {
+            val outroElapsed = (timeMs - outroStartMs).coerceIn(0L, OutroConfig.MANDATORY_DURATION_MS)
+            val progress = (outroElapsed.toFloat() / OutroConfig.MANDATORY_DURATION_MS.toFloat()).coerceIn(0f, 1f)
             val targetBitmap = if (useA) bufferA else bufferB
             val canvas = if (useA) canvasA else canvasB
             useA = !useA
@@ -1078,7 +1351,7 @@ private class TimelineCompositeOverlay private constructor(
                 width = overlayWidth,
                 height = overlayHeight,
                 progress = progress,
-                config = outroConfig,
+                config = enforcedOutro,
                 primaryTypeface = preloadedTypefaces[StudioFont.SPACE_GROTESK.id],
                 subtitleTypeface = preloadedTypefaces[StudioFont.PLUS_JAKARTA.id],
             )
@@ -1112,18 +1385,35 @@ private class TimelineCompositeOverlay private constructor(
             drawClipEffectsAndTransitions(canvas, activeClipWin, timeMs)
         }
 
-        // 2. Picture-in-Picture Overlays (bottom layer above main video)
-        activeItems.filter { it.trackType == TrackType.OVERLAY.id }.forEach { item ->
-            drawImageOverlay(canvas, item)
+        // 2. Picture-in-Picture & Reel Cutout Overlays (non-cartoon)
+        activeItems.filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer }.forEach { item ->
+            drawImageOverlay(canvas, item, timeMs)
         }
 
-        // 3. Stickers
-        activeItems.filter { it.trackType == TrackType.STICKER.id }.forEach { item ->
+        // 2b. Cartoon Video Maker Animated Layers (Characters, Props, Speech Bubbles sorted by zOrder with AUD Lip-Sync)
+        val activeCartoonSpecs = activeItems
+            .filter { it.isCartoonLayer }
+            .mapNotNull { it.parsedCartoonSpec() }
+            .sortedBy { it.zOrder }
+        activeCartoonSpecs.forEach { spec ->
+            com.example.cartoon.CartoonRenderer.drawCartoonLayer(
+                canvas = canvas,
+                width = overlayWidth.toFloat(),
+                height = overlayHeight.toFloat(),
+                spec = spec,
+                globalTimeMs = timeMs,
+                audioItems = audioTrackItems,
+                isSelected = false,
+            )
+        }
+
+        // 3. Stickers (non-cartoon)
+        activeItems.filter { it.trackType == TrackType.STICKER.id && !it.isCartoonLayer }.forEach { item ->
             drawStickerOverlay(canvas, item, timeMs)
         }
 
-        // 4. Text & Subtitles / Auto Captions (top layer)
-        activeItems.filter { it.trackType == TrackType.TEXT.id }.forEach { item ->
+        // 4. Text & Subtitles / Auto Captions (non-cartoon top layer)
+        activeItems.filter { it.trackType == TrackType.TEXT.id && !it.isCartoonLayer }.forEach { item ->
             drawTextOverlay(canvas, item, timeMs)
         }
 
@@ -1131,12 +1421,16 @@ private class TimelineCompositeOverlay private constructor(
     }
 
     override fun release() {
-        super.release()
-        runCatching { if (!emptyBitmap.isRecycled) emptyBitmap.recycle() }
-        runCatching { if (!bufferA.isRecycled) bufferA.recycle() }
-        runCatching { if (!bufferB.isRecycled) bufferB.recycle() }
-        preloadedOverlayBitmaps.values.forEach { bmp ->
-            runCatching { if (!bmp.isRecycled) bmp.recycle() }
+        synchronized(bitmapLock) {
+            if (released) return
+            released = true
+            runCatching { super.release() }
+            runCatching { if (!emptyBitmap.isRecycled) emptyBitmap.recycle() }
+            runCatching { if (!bufferA.isRecycled) bufferA.recycle() }
+            runCatching { if (!bufferB.isRecycled) bufferB.recycle() }
+            preloadedOverlayBitmaps.values.forEach { bmp ->
+                runCatching { if (!bmp.isRecycled) bmp.recycle() }
+            }
         }
     }
 
@@ -1257,25 +1551,44 @@ private class TimelineCompositeOverlay private constructor(
         }
     }
 
-    private fun drawImageOverlay(canvas: Canvas, item: TimelineTrackItemEntity) {
+    private fun drawImageOverlay(canvas: Canvas, item: TimelineTrackItemEntity, timeMs: Long) {
         val bmp = preloadedOverlayBitmaps[item.id] ?: return
         if (bmp.isRecycled) return
 
-        val cx = overlayWidth * item.posX.coerceIn(0.05f, 0.95f)
-        val cy = overlayHeight * item.posY.coerceIn(0.05f, 0.95f)
-        val baseSpan = min(overlayWidth, overlayHeight) * 0.38f * item.scale.coerceIn(0.25f, 2.8f)
+        val isCutout = item.isReelCutout
+        val cutoutAnim = if (isCutout) {
+            com.example.data.model.CutoutMotionEvaluator.evaluate(
+                motion = com.example.data.model.CutoutMotionPreset.fromId(item.cutoutMotionId),
+                elapsedMs = (timeMs - item.startMs).coerceAtLeast(0L),
+                durationMs = item.durationMs.coerceAtLeast(300L),
+            )
+        } else {
+            null
+        }
+
+        val cx = overlayWidth * (item.posX.coerceIn(0.05f, 0.95f) + (cutoutAnim?.offsetXFraction ?: 0f))
+        val cy = overlayHeight * (item.posY.coerceIn(0.05f, 0.95f) + (cutoutAnim?.offsetYFraction ?: 0f))
+        val sizeRatio = if (isCutout) 0.72f else 0.38f
+        val baseSpan = min(overlayWidth, overlayHeight) * sizeRatio *
+            item.scale.coerceIn(0.25f, 2.8f) *
+            (cutoutAnim?.scaleMultiplier ?: 1f)
         val aspect = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
         val drawW = if (aspect >= 1f) baseSpan else baseSpan * aspect
         val drawH = if (aspect >= 1f) baseSpan / aspect else baseSpan
 
+        val prevAlpha = bitmapPaint.alpha
+        bitmapPaint.alpha = ((cutoutAnim?.alpha ?: 1f) * 255f).roundToInt().coerceIn(0, 255)
+
         canvas.save()
         canvas.translate(cx, cy)
-        if (abs(item.rotationDegrees) > 0.1f) {
-            canvas.rotate(item.rotationDegrees)
+        val totalRotation = item.rotationDegrees + (cutoutAnim?.extraRotationDeg ?: 0f)
+        if (abs(totalRotation) > 0.1f) {
+            canvas.rotate(totalRotation)
         }
         val dst = RectF(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
         canvas.drawBitmap(bmp, null, dst, bitmapPaint)
         canvas.restore()
+        bitmapPaint.alpha = prevAlpha
     }
 
     private fun drawStickerOverlay(canvas: Canvas, item: TimelineTrackItemEntity, timeMs: Long) {
@@ -1475,11 +1788,12 @@ private class TimelineCompositeOverlay private constructor(
             outroStartMs: Long = 0L,
             outroConfig: OutroConfig = OutroConfig.defaultConfig(),
         ): TimelineCompositeOverlay {
-            // Cap internal overlay raster at 1280px long edge so 4K export stays crisp & memory-safe
+            // Cap internal overlay raster at 1080px long edge with strict even dimensions (% 2 == 0)
+            // so 4K (2160x3840) and FHD exports stay crisp and GL texture uploads never overflow GPU memory
             val longEdge = max(outputWidth, outputHeight).coerceAtLeast(1)
-            val scale = if (longEdge > 1280) 1280f / longEdge.toFloat() else 1f
-            val ovW = ((outputWidth * scale).roundToInt() / 2) * 2
-            val ovH = ((outputHeight * scale).roundToInt() / 2) * 2
+            val scale = if (longEdge > 1080) 1080f / longEdge.toFloat() else 1f
+            val ovW = ExportSettings.alignEven((outputWidth * scale).roundToInt()).coerceAtLeast(256)
+            val ovH = ExportSettings.alignEven((outputHeight * scale).roundToInt()).coerceAtLeast(256)
 
             var cursor = 0L
             val windows = clips.mapIndexed { idx, clip ->
@@ -1495,8 +1809,10 @@ private class TimelineCompositeOverlay private constructor(
                     it.trackType == TrackType.OVERLAY.id
             }
 
+            val audioItems = trackItems.filter { it.trackType == TrackType.AUDIO.id }
+
             val preloadedBitmaps = mutableMapOf<Long, Bitmap>()
-            visualItems.filter { it.trackType == TrackType.OVERLAY.id }.forEach { item ->
+            visualItems.filter { it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer }.forEach { item ->
                 decodeScaledOverlayBitmap(context, item.content, maxDim = 640)?.let { bmp ->
                     preloadedBitmaps[item.id] = bmp
                 }
@@ -1514,6 +1830,7 @@ private class TimelineCompositeOverlay private constructor(
                 overlayHeight = ovH.coerceAtLeast(256),
                 clipTimelineWindows = windows,
                 visualTrackItems = visualItems,
+                audioTrackItems = audioItems,
                 preloadedOverlayBitmaps = preloadedBitmaps,
                 preloadedTypefaces = preloadedFonts,
                 outroStartMs = if (outroStartMs > 0L) outroStartMs else cursor,
@@ -1539,7 +1856,10 @@ private class TimelineCompositeOverlay private constructor(
 
                 var sample = 1
                 while (rawW / sample > maxDim || rawH / sample > maxDim) sample *= 2
-                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
                 openStream()?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
             }.getOrNull()
         }

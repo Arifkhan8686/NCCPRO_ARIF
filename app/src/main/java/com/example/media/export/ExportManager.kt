@@ -95,7 +95,9 @@ class ExportManager(
         if (_jobState.value is ExportJobState.Running) return
 
         val capabilities = DeviceCapabilities.queryExportCapabilities()
-        val settings = requestedSettings.clampToDeviceCapabilities(capabilities)
+        val settings = requestedSettings
+            .copy(outroConfig = requestedSettings.outroConfig.enforced())
+            .clampToDeviceCapabilities(capabilities)
         lastPausedOrFailedSnapshot = projectId to settings
 
         activeExportJob?.cancel()

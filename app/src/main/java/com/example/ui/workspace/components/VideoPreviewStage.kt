@@ -6,11 +6,13 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,7 +58,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,6 +78,8 @@ import com.example.R
 import com.example.core.TimeFormatter
 import com.example.data.local.TimelineTrackItemEntity
 import com.example.data.model.AspectRatioPreset
+import com.example.data.model.CutoutMotionEvaluator
+import com.example.data.model.CutoutMotionPreset
 import com.example.data.model.MediaType
 import com.example.data.model.TrackType
 import com.example.data.model.TransitionType
@@ -82,6 +88,7 @@ import com.example.media.PlaybackSnapshot
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NavyBorder
 import com.example.ui.theme.NavyBorderSubtle
 import com.example.ui.theme.NavyCard
@@ -102,6 +109,7 @@ fun VideoPreviewStage(
     exoPlayer: ExoPlayer,
     snapshot: PlaybackSnapshot,
     activeTrackItems: List<TimelineTrackItemEntity>,
+    audioTrackItems: List<TimelineTrackItemEntity> = emptyList(),
     liveAdjustmentsOverride: VideoAdjustments?,
     liveLookOverride: com.example.data.model.ClipLookOverride? = null,
     aspectRatio: AspectRatioPreset,
@@ -359,35 +367,107 @@ fun VideoPreviewStage(
                             transitionProgress = transP,
                         )
 
-                        // Active Overlay Media Track Items
-                        activeTrackItems.filter { it.trackType == TrackType.OVERLAY.id }.forEach { overlay ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                                    .size(width = 64.dp, height = 48.dp),
-                            ) {
-                                AsyncImage(
-                                    model = Uri.parse(overlay.content),
-                                    contentDescription = overlay.label,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                        // Active Overlay & Reel Cutout Media Track Items (non-cartoon)
+                        val activeOverlays = activeTrackItems.filter {
+                            it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer
+                        }
+                        if (activeOverlays.isNotEmpty()) {
+                            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                val stageW = maxWidth
+                                val stageH = maxHeight
+                                activeOverlays.forEach { overlay ->
+                                    if (overlay.isReelCutout) {
+                                        val motion = CutoutMotionPreset.fromId(overlay.cutoutMotionId)
+                                        val anim = CutoutMotionEvaluator.evaluate(
+                                            motion = motion,
+                                            elapsedMs = (snapshot.positionMs - overlay.startMs).coerceAtLeast(0L),
+                                            durationMs = overlay.durationMs.coerceAtLeast(300L),
+                                        )
+                                        val baseHeight = (stageH * 0.72f * overlay.scale.coerceIn(0.35f, 2.2f))
+                                        val baseWidth = (stageW * 0.72f * overlay.scale.coerceIn(0.35f, 2.2f))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    alpha = anim.alpha.coerceIn(0f, 1f)
+                                                    scaleX = anim.scaleMultiplier
+                                                    scaleY = anim.scaleMultiplier
+                                                    rotationZ = overlay.rotationDegrees + anim.extraRotationDeg
+                                                    translationX = ((overlay.posX - 0.5f) + anim.offsetXFraction) * size.width
+                                                    translationY = ((overlay.posY - 0.5f) + anim.offsetYFraction) * size.height
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            AsyncImage(
+                                                model = Uri.parse(overlay.content),
+                                                contentDescription = overlay.label,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .size(width = baseWidth, height = baseHeight)
+                                                    .testTag("preview_reel_cutout_${overlay.id}"),
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(10.dp)
+                                                .size(width = 64.dp, height = 48.dp),
+                                        ) {
+                                            AsyncImage(
+                                                model = Uri.parse(overlay.content),
+                                                contentDescription = overlay.label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        // Active Sticker Track Items (Phase 6 Animated & Positioned)
-                        activeTrackItems.filter { it.trackType == TrackType.STICKER.id }.forEach { sticker ->
+                        // Active Cartoon Video Maker Layers (Characters, Props, Speech Bubbles sorted by zOrder with AUD Lip-Sync)
+                        val activeCartoonSpecs = remember(activeTrackItems) {
+                            activeTrackItems
+                                .filter { it.isCartoonLayer }
+                                .mapNotNull { it.parsedCartoonSpec() }
+                                .sortedBy { it.zOrder }
+                        }
+                        if (activeCartoonSpecs.isNotEmpty()) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("preview_cartoon_layers_canvas"),
+                            ) {
+                                drawIntoCanvas { composeCanvas ->
+                                    val native = composeCanvas.nativeCanvas
+                                    activeCartoonSpecs.forEach { spec ->
+                                        com.example.cartoon.CartoonRenderer.drawCartoonLayer(
+                                            canvas = native,
+                                            width = size.width,
+                                            height = size.height,
+                                            spec = spec,
+                                            globalTimeMs = snapshot.positionMs,
+                                            audioItems = audioTrackItems,
+                                            isSelected = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Active Sticker Track Items (Phase 6 Animated & Positioned, non-cartoon)
+                        activeTrackItems.filter { it.trackType == TrackType.STICKER.id && !it.isCartoonLayer }.forEach { sticker ->
                             StyledAnimatedStickerLayer(
                                 item = sticker,
                                 playheadMs = snapshot.positionMs,
                             )
                         }
 
-                        // Active Text & Subtitle Track Items (Phase 6 Fonts, Stroke, Shadow, BG & Animations)
-                        activeTrackItems.filter { it.trackType == TrackType.TEXT.id }.forEach { textItem ->
+                        // Active Text & Subtitle Track Items (Phase 6 Fonts, Stroke, Shadow, BG & Animations, non-cartoon)
+                        activeTrackItems.filter { it.trackType == TrackType.TEXT.id && !it.isCartoonLayer }.forEach { textItem ->
                             StyledAnimatedTextLayer(
                                 item = textItem,
                                 playheadMs = snapshot.positionMs,
@@ -424,7 +504,20 @@ fun VideoPreviewStage(
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                     )
                                 }
-                                if (abs(activeClip.speed - 1f) > 0.04f) {
+                                if (activeClip.hasSpeedCurve) {
+                                    Surface(
+                                        shape = RoundedCornerShape(5.dp),
+                                        color = ElectricBlueContainer.copy(alpha = 0.92f),
+                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.7f)),
+                                    ) {
+                                        Text(
+                                            text = "CURVE · ${"%.2f".format(snapshot.activePlaybackSpeed)}x",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ElectricCyan,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                } else if (abs(activeClip.speed - 1f) > 0.04f) {
                                     Surface(
                                         shape = RoundedCornerShape(5.dp),
                                         color = ElectricBlueContainer.copy(alpha = 0.9f),

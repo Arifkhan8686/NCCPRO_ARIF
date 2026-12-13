@@ -337,24 +337,23 @@ class ExportViewModel(
     }
 
     fun setOutroEnabled(enabled: Boolean) {
-        updateOutro { it.copy(enabled = enabled) }
+        updateOutro { it.enforced() }
     }
 
     fun setOutroDurationSeconds(seconds: Int) {
-        val safe = if (seconds in OutroConfig.ALLOWED_DURATIONS_SECONDS) seconds else OutroConfig.DEFAULT_DURATION_SECONDS
-        updateOutro { it.copy(durationSeconds = safe) }
+        updateOutro { it.enforced() }
     }
 
     fun setOutroBackgroundStyle(style: OutroBackgroundStyle) {
-        updateOutro { it.copy(backgroundStyle = style) }
+        updateOutro { it.copy(backgroundStyle = style).enforced() }
     }
 
     fun setOutroAnimationStyle(style: OutroAnimationStyle) {
-        updateOutro { it.copy(animationStyle = style) }
+        updateOutro { it.copy(animationStyle = style).enforced() }
     }
 
     fun setOutroBrandingText(primary: String, subtitle: String) {
-        updateOutro { it.copy(primaryText = primary.take(28), subtitleText = subtitle.take(32)) }
+        updateOutro { it.copy(primaryText = primary.take(28), subtitleText = subtitle.take(32)).enforced() }
     }
 
     fun restoreOutroDefaults() {
@@ -366,7 +365,7 @@ class ExportViewModel(
     private fun updateOutro(transform: (OutroConfig) -> OutroConfig) {
         var nextOutro: OutroConfig? = null
         updateSettings { current ->
-            val updated = transform(current.outroConfig)
+            val updated = transform(current.outroConfig).enforced()
             nextOutro = updated
             current.copy(outroConfig = updated)
         }
@@ -377,7 +376,9 @@ class ExportViewModel(
 
     fun startExport() {
         val current = uiState.value
-        val settings = current.settings.clampToDeviceCapabilities(capabilities)
+        val settings = current.settings
+            .copy(outroConfig = current.settings.outroConfig.enforced())
+            .clampToDeviceCapabilities(capabilities)
         exportManager.startExport(projectId = projectId, requestedSettings = settings)
     }
 
@@ -619,13 +620,11 @@ fun ExportScreen(
                                     if (state.overlayTrackCount > 0) {
                                         CompositionBadge("${state.overlayTrackCount} Overlay", ElectricBlueBright, ElectricBlueContainer)
                                     }
-                                    if (state.settings.outroConfig.enabled) {
-                                        CompositionBadge(
-                                            "+${state.settings.outroConfig.sanitizedDurationSeconds}s Outro",
-                                            ProGold,
-                                            ProGoldContainer,
-                                        )
-                                    }
+                                    CompositionBadge(
+                                        "+3s Outro",
+                                        ProGold,
+                                        ProGoldContainer,
+                                    )
                                 }
                             }
                         }
@@ -817,16 +816,18 @@ fun ExportScreen(
                         }
                     }
 
-                    // 3. NCC PRO Custom Outro Branding Card
+                    // 3. NCC PRO Mandatory 3s Outro Branding (Detailed Customization Collapsed by Default)
                     item(key = "outro_branding_studio") {
                         OutroBrandingStudioCard(
-                            config = state.settings.outroConfig,
+                            config = state.settings.outroConfig.enforced(),
                             onToggleEnabled = viewModel::setOutroEnabled,
                             onDurationSelected = viewModel::setOutroDurationSeconds,
                             onBackgroundSelected = viewModel::setOutroBackgroundStyle,
                             onAnimationSelected = viewModel::setOutroAnimationStyle,
                             onBrandingTextChanged = viewModel::setOutroBrandingText,
                             onRestoreDefaults = viewModel::restoreOutroDefaults,
+                            collapsible = true,
+                            initiallyExpanded = false,
                         )
                     }
 

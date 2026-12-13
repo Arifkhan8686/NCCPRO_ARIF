@@ -47,6 +47,7 @@ import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavyVoid
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
+import com.example.cartoon.CartoonStudioScreen
 import com.example.ui.ai.AiStudioViewModel
 import com.example.ui.ai.AiToolsHubScreen
 import com.example.ui.workspace.ProjectWorkspaceScreen
@@ -173,6 +174,19 @@ fun NccProAppShell() {
                             onOpenAiStudio = { toolId ->
                                 navController.navigate(NavRoutes.aiStudioRoute(toolId))
                             },
+                            onLaunchCartoonStudio = {
+                                homeViewModel.createProject(
+                                    title = "Cartoon Story",
+                                    type = com.example.data.model.ProjectType.VIDEO,
+                                    aspectRatio = com.example.data.model.AspectRatioPreset.RATIO_9_16,
+                                    fps = 30,
+                                    isDraft = false,
+                                    workflowPreset = "Cartoon Studio",
+                                    onCreated = { newProjectId ->
+                                        navController.navigate(NavRoutes.cartoonStudioRoute(newProjectId))
+                                    },
+                                )
+                            },
                         )
                     }
 
@@ -249,6 +263,30 @@ fun NccProAppShell() {
                             onNavigateBack = { navController.popBackStack() },
                             onOpenProject = { newId ->
                                 navController.navigate(NavRoutes.workspaceRoute(newId))
+                            },
+                            onOpenExport = { exportProjectId ->
+                                navController.navigate(NavRoutes.exportRoute(exportProjectId))
+                            },
+                            onOpenCartoonStudio = { cartoonProjectId ->
+                                navController.navigate(NavRoutes.cartoonStudioRoute(cartoonProjectId))
+                            },
+                        )
+                    }
+
+                    composable(
+                        route = NavRoutes.CARTOON_STUDIO,
+                        arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+                    ) { entry ->
+                        val projectId = entry.arguments?.getLong("projectId") ?: return@composable
+                        CartoonStudioScreen(
+                            projectId = projectId,
+                            projectRepository = app.projectRepository,
+                            mediaImportManager = app.mediaImportManager,
+                            onNavigateBack = { navController.popBackStack() },
+                            onOpenWorkspace = { targetId ->
+                                navController.navigate(NavRoutes.workspaceRoute(targetId)) {
+                                    launchSingleTop = true
+                                }
                             },
                             onOpenExport = { exportProjectId ->
                                 navController.navigate(NavRoutes.exportRoute(exportProjectId))

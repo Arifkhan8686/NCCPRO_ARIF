@@ -48,10 +48,42 @@ data class TimelineTrackItemEntity(
     val animationType: String = "fade_in",
     val rotationDegrees: Float = 0f,
     val isSubtitle: Boolean = false,
+    // Reel Cutout Effect metadata for OVL layers
+    val cutoutStyleId: String = "none",
+    val cutoutAccentArgb: Long = 0xFF00E5FFL,
+    val cutoutMotionId: String = "none",
+    // Cartoon Video Maker layer payload & transform metadata
+    val cartoonPayload: String = "",
+    val zOrder: Int = 0,
+    val flipHorizontal: Boolean = false,
+    val isLocked: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
 ) {
     val endMs: Long
         get() = startMs + durationMs.coerceAtLeast(300L)
+
+    val isReelCutout: Boolean
+        get() = trackType == "overlay" && cutoutStyleId != "none" && cutoutStyleId.isNotBlank()
+
+    val isCartoonLayer: Boolean
+        get() = cartoonPayload.isNotBlank()
+
+    fun parsedCartoonSpec(): com.example.cartoon.CartoonLayerSpec? {
+        if (cartoonPayload.isBlank()) return null
+        return com.example.cartoon.CartoonLayerSpec.fromJsonString(
+            json = cartoonPayload,
+            linkedTrackItemId = id,
+            startMs = startMs,
+            durationMs = durationMs,
+            posX = posX,
+            posY = posY,
+            scale = scale,
+            rotationDeg = rotationDegrees,
+            flipHorizontalOverride = flipHorizontal,
+            zOrderOverride = zOrder,
+            lockedOverride = isLocked,
+        )
+    }
 
     fun parsedWaveform(): List<Float> {
         if (waveformPeaks.isBlank()) return emptyList()

@@ -365,12 +365,16 @@ class NccProPhase10QualityTest {
         assertEquals(3_000L, defaults.durationMs)
         assertEquals("NCC PRO", defaults.primaryText)
         assertEquals("ARIF SKP", defaults.subtitleText)
-        assertEquals(listOf(2, 3, 5, 7), OutroConfig.ALLOWED_DURATIONS_SECONDS)
+        assertEquals(listOf(3), OutroConfig.ALLOWED_DURATIONS_SECONDS)
         assertEquals(OutroBackgroundStyle.DEEP_NAVY_CINEMA, defaults.backgroundStyle)
         assertEquals(OutroAnimationStyle.CINEMATIC_REVEAL, defaults.animationStyle)
 
-        // Verify disabled outro reports 0ms duration
-        assertEquals(0L, defaults.copy(enabled = false).durationMs)
+        // Verify mandatory 3s outro cannot be disabled or resized away from 3000ms
+        val attemptedOverride = defaults.copy(enabled = false, durationSeconds = 7)
+        assertEquals(3, attemptedOverride.sanitizedDurationSeconds)
+        assertEquals(3_000L, attemptedOverride.durationMs)
+        assertTrue(attemptedOverride.enforced().enabled)
+        assertEquals(3, attemptedOverride.enforced().durationSeconds)
 
         // Render frames across all 4 backgrounds, 4 animations, and 3 aspect ratios
         val resolutions = listOf(320 to 180, 180 to 320, 240 to 240)
@@ -395,14 +399,24 @@ class NccProPhase10QualityTest {
             bitmap.recycle()
         }
 
-        // Verify carrier PNG generation & reuse
-        val carrier1 = OutroFramePainter.ensureOutroCarrierPng(context, OutroBackgroundStyle.DEEP_NAVY_CINEMA)
-        val carrier2 = OutroFramePainter.ensureOutroCarrierPng(context, OutroBackgroundStyle.DEEP_NAVY_CINEMA)
+        // Verify aspect-matched even-aligned carrier PNG generation & reuse (4K portrait -> even <=1080)
+        val carrier1 = OutroFramePainter.ensureOutroCarrierPng(
+            context = context,
+            style = OutroBackgroundStyle.DEEP_NAVY_CINEMA,
+            targetWidth = 2160,
+            targetHeight = 3840,
+        )
+        val carrier2 = OutroFramePainter.ensureOutroCarrierPng(
+            context = context,
+            style = OutroBackgroundStyle.DEEP_NAVY_CINEMA,
+            targetWidth = 2160,
+            targetHeight = 3840,
+        )
         assertTrue(carrier1.exists() && carrier1.length() > 0L)
         assertTrue(carrier1.name.startsWith("outro_carrier_"))
         assertEquals(carrier1.absolutePath, carrier2.absolutePath)
 
-        // Verify DataStore persistence + Restore Default Settings
+        // Verify DataStore persistence keeps mandatory 3s outro locked while saving custom text/styles + Restore Defaults
         val prefsStore = UserPreferencesDataStore(context)
         prefsStore.updateOutroConfig(
             OutroConfig(
@@ -415,8 +429,8 @@ class NccProPhase10QualityTest {
             )
         )
         val customLoaded = prefsStore.preferencesFlow.first().outroConfig
-        assertFalse(customLoaded.enabled)
-        assertEquals(7, customLoaded.durationSeconds)
+        assertTrue("Mandatory outro must remain enabled in DataStore", customLoaded.enabled)
+        assertEquals("Mandatory outro duration must remain locked at 3s", 3, customLoaded.durationSeconds)
         assertEquals("CUSTOM STUDIO", customLoaded.primaryText)
         assertEquals("PRO EDITION", customLoaded.subtitleText)
         assertEquals(OutroBackgroundStyle.OBSIDIAN_GOLD, customLoaded.backgroundStyle)
@@ -433,7 +447,7 @@ class NccProPhase10QualityTest {
     }
 
     @Test
-    fun phase10Part1_outroStudioCardUiControlsAndRestoreDefaultsWork() {
+    fun phase10Part1_outroStudioCardCollapsedByDefaultHidesCinematicRevealUntilOpened() {
         var currentConfig = OutroConfig.defaultConfig()
         var restoreClicked = false
 
@@ -442,8 +456,8 @@ class NccProPhase10QualityTest {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     OutroBrandingStudioCard(
                         config = currentConfig,
-                        onToggleEnabled = { currentConfig = currentConfig.copy(enabled = it) },
-                        onDurationSelected = { currentConfig = currentConfig.copy(durationSeconds = it) },
+                        onToggleEnabled = { currentConfig = currentConfig.enforced() },
+                        onDurationSelected = { currentConfig = currentConfig.enforced() },
                         onBackgroundSelected = { currentConfig = currentConfig.copy(backgroundStyle = it) },
                         onAnimationSelected = { currentConfig = currentConfig.copy(animationStyle = it) },
                         onBrandingTextChanged = { p, s -> currentConfig = currentConfig.copy(primaryText = p, subtitleText = s) },
@@ -451,25 +465,33 @@ class NccProPhase10QualityTest {
                             restoreClicked = true
                             currentConfig = OutroConfig.defaultConfig()
                         },
+                        collapsible = true,
+                        initiallyExpanded = false,
                     )
                 }
             }
         }
 
         composeTestRule.waitForIdle()
+        // Header & mandatory +3s Outro badge are visible while collapsed
         composeTestRule.onNodeWithText("NCC PRO Outro Branding").assertIsDisplayed()
-        composeTestRule.onNodeWithText("NCC PRO · ARIF SKP · 3s").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("outro_duration_2").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("outro_duration_3").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("outro_duration_5").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("outro_duration_7").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("+3s Outro").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("outro_duration_5").performScrollTo().performClick()
+        // Cinematic Reveal and all detailed customization controls MUST be hidden by default
+        composeTestRule.onNodeWithText("Cinematic Reveal").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Gold Shimmer").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Background Lighting").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("outro_restore_defaults_button").assertDoesNotExist()
+
+        // Open Outro Settings -> controls become visible and functional
+        composeTestRule.onNodeWithTag("outro_settings_toggle_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        assertEquals(5, currentConfig.durationSeconds)
 
+        composeTestRule.onNodeWithText("Cinematic Reveal").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("outro_duration_3").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("outro_restore_defaults_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
+
         assertTrue(restoreClicked)
         assertEquals("NCC PRO", currentConfig.primaryText)
         assertEquals("ARIF SKP", currentConfig.subtitleText)
@@ -477,14 +499,19 @@ class NccProPhase10QualityTest {
     }
 
     // =========================================================================
-    // 6. EXPORT INTEGRATION, ANTI-DUPLICATION & EXPORT HISTORY (PHASE 10 PART 2)
+    // 6. EXPORT INTEGRATION, ANTI-DUPLICATION, SAFE FALLBACK & HISTORY (PHASE 10 PART 2)
     // =========================================================================
 
     @androidx.annotation.OptIn(UnstableApi::class)
     @Test
-    fun phase10Part2_exportCompositionAppendsSingleNonDuplicatedOutroAndLogsHistory() = runBlocking {
+    fun phase10Part2_exportCompositionAppendsSingleMandatoryOutroAndSafeFallbackWorks() = runBlocking {
         // Create a real local carrier PNG to simulate a photo clip on disk
-        val samplePhoto = OutroFramePainter.ensureOutroCarrierPng(context, OutroBackgroundStyle.DEEP_NAVY_CINEMA)
+        val samplePhoto = OutroFramePainter.ensureOutroCarrierPng(
+            context = context,
+            style = OutroBackgroundStyle.DEEP_NAVY_CINEMA,
+            targetWidth = 1280,
+            targetHeight = 720,
+        )
         val regularPhoto = File(context.cacheDir, "test_scene_01.png").apply {
             samplePhoto.copyTo(this, overwrite = true)
         }
@@ -515,7 +542,7 @@ class NccProPhase10QualityTest {
         )
 
         val settingsWithOutro = ExportSettings(
-            resolution = ExportResolution.HD_720P,
+            resolution = ExportResolution.FHD_1080P,
             fps = 30,
             aspectRatio = AspectRatioPreset.RATIO_16_9,
             outroConfig = OutroConfig.defaultConfig(),
@@ -526,23 +553,43 @@ class NccProPhase10QualityTest {
             settings = settingsWithOutro,
             mixedAudioStemFile = null,
         )
-        // Video sequence must have EXACTLY 2 items: 1 real clip + 1 appended NCC PRO outro (no duplicate)
+        // Video sequence must have EXACTLY 2 items: 1 real clip + 1 appended mandatory 3s NCC PRO outro (no duplicate)
         assertEquals(1, compWithOutro.sequences.size)
         assertEquals(2, compWithOutro.sequences[0].editedMediaItems.size)
         assertEquals(7_000L, settingsWithOutro.totalExportDurationMs(4_000L))
 
-        // Repeat build with Outro DISABLED -> must have EXACTLY 1 item (only real clip)
-        val settingsNoOutro = settingsWithOutro.copy(
-            outroConfig = OutroConfig.defaultConfig().copy(enabled = false),
+        // Even if caller passes enabled = false, mandatory 3s outro is STILL appended once
+        val settingsAttemptedDisable = settingsWithOutro.copy(
+            outroConfig = OutroConfig.defaultConfig().copy(enabled = false, durationSeconds = 5),
         )
-        val compNoOutro = renderer.buildCompositionForVerification(
+        val compForcedOutro = renderer.buildCompositionForVerification(
             orderedClips = clips,
             trackItems = emptyList(),
-            settings = settingsNoOutro,
+            settings = settingsAttemptedDisable,
             mixedAudioStemFile = null,
         )
-        assertEquals(1, compNoOutro.sequences[0].editedMediaItems.size)
-        assertEquals(4_000L, settingsNoOutro.totalExportDurationMs(4_000L))
+        assertEquals(2, compForcedOutro.sequences[0].editedMediaItems.size)
+        assertEquals(7_000L, settingsAttemptedDisable.totalExportDurationMs(4_000L))
+
+        // Verify Safe Compatibility Fallback (e.g. c2.mtk.avc.encoder 4K portrait failure -> safe 1080p 30fps H.264 + 3s outro)
+        val uhd4kPortrait = ExportSettings(
+            resolution = ExportResolution.UHD_4K,
+            fps = 60,
+            format = com.example.media.export.ExportFormat.MP4_HEVC_AAC,
+            videoBitrateMbps = 55f,
+            aspectRatio = AspectRatioPreset.RATIO_9_16,
+            outroConfig = OutroConfig.defaultConfig(),
+        )
+        val fallback = renderer.buildSafeFallbackSettings(uhd4kPortrait)
+        assertEquals(ExportResolution.FHD_1080P, fallback.resolution)
+        assertEquals(30, fallback.fps)
+        assertEquals(com.example.media.export.ExportFormat.MP4_H264_AAC, fallback.format)
+        assertTrue(fallback.videoBitrateMbps <= 12f)
+        assertTrue(fallback.outroConfig.enabled)
+        assertEquals(3, fallback.outroConfig.durationSeconds)
+        val fallbackDims = fallback.resolveOutputDimensions()
+        assertEquals(1080, fallbackDims.width)
+        assertEquals(1920, fallbackDims.height)
 
         // Export History Room persistence + gallery update + failed record tracking
         val completedId = repository.insertExportRecord(
@@ -551,9 +598,9 @@ class NccProPhase10QualityTest {
                 projectTitle = "Outro Verification",
                 outputFileName = "NCC_PRO_Outro_Verification.mp4",
                 outputUri = "file:///tmp/out.mp4",
-                resolution = "720p",
+                resolution = "1080p",
                 fps = 30,
-                bitrateMbps = 8f,
+                bitrateMbps = 12f,
                 durationMs = 7_000L,
                 fileSizeBytes = 7_200_000L,
                 codecLabel = "MP4 · H.264",

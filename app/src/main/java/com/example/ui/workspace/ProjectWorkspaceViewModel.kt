@@ -657,12 +657,12 @@ class ProjectWorkspaceViewModel(
                 return@launch
             }
             isImportingFlow.value = true
-            val speed = clip.speed.coerceIn(0.25f, 4.0f)
-            val sourceMs = if (clip.isReversed) {
-                (clip.effectiveTrimEndMs - (offsetInClip * speed).toLong()).coerceIn(clip.trimStartMs, clip.effectiveTrimEndMs)
-            } else {
-                (clip.trimStartMs + (offsetInClip * speed).toLong()).coerceIn(clip.trimStartMs, clip.effectiveTrimEndMs)
-            }
+            val sourceDeltaMs = clip.parsedSpeedCurve().sourceOffsetForTimelineOffset(
+                timelineOffsetMs = offsetInClip,
+                sourceSpanMs = clip.trimmedSourceSpanMs,
+                isReversed = clip.isReversed,
+            )
+            val sourceMs = (clip.trimStartMs + sourceDeltaMs).coerceIn(clip.trimStartMs, clip.effectiveTrimEndMs)
             val extracted = mediaImportManager.extractFreezeFrame(
                 projectId = projectId,
                 sourceUriString = clip.uri,
@@ -769,6 +769,63 @@ class ProjectWorkspaceViewModel(
                 accentArgb = accentArgb,
             )
             importFeedbackFlow.value = "Sticker updated"
+        }
+    }
+
+    fun commitReelCutout(
+        request: com.example.ui.workspace.components.ReelCutoutCommitRequest,
+    ) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                val pngFile = com.example.media.cutout.ReelCutoutEngine.saveCutoutPng(
+                    context = appContext,
+                    projectId = projectId,
+                    styledCutout = request.styledCutoutBitmap,
+                    styleId = request.style.id,
+                )
+                val pngUri = Uri.fromFile(pngFile).toString()
+                val label = "Cutout · ${request.style.label}"
+                checkpointForUndo()
+                val editId = request.editingItemId
+                if (editId != null) {
+                    projectRepository.updateReelCutoutTrackItem(
+                        projectId = projectId,
+                        itemId = editId,
+                        label = label,
+                        uri = pngUri,
+                        durationMs = request.durationMs,
+                        posX = request.posX,
+                        posY = request.posY,
+                        scale = request.scale,
+                        cutoutStyleId = request.style.id,
+                        cutoutAccentArgb = request.accentArgb,
+                        cutoutMotionId = request.motion.id,
+                    )
+                    timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(editId))
+                    importFeedbackFlow.value = "Updated Reel Cutout · ${request.style.label}"
+                } else {
+                    val newId = projectRepository.addReelCutoutTrackItem(
+                        projectId = projectId,
+                        label = label,
+                        uri = pngUri,
+                        startMs = request.startMs,
+                        durationMs = request.durationMs,
+                        posX = request.posX,
+                        posY = request.posY,
+                        scale = request.scale,
+                        cutoutStyleId = request.style.id,
+                        cutoutAccentArgb = request.accentArgb,
+                        cutoutMotionId = request.motion.id,
+                    )
+                    timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(newId))
+                    importFeedbackFlow.value = "Added Reel Cutout · ${request.style.label} to OVL track"
+                }
+            } catch (t: Throwable) {
+                importFeedbackFlow.value = "Could not save Reel Cutout: ${t.message ?: "error"}"
+            } finally {
+                isImportingFlow.value = false
+            }
         }
     }
 
@@ -1073,6 +1130,7 @@ class ProjectWorkspaceViewModel(
                         flipHorizontal = c.flipHorizontal,
                         flipVertical = c.flipVertical,
                         speed = c.speed,
+                        speedCurveData = c.speedCurveData,
                         isReversed = c.isReversed,
                     )
                     projectRepository.updateClipAdjustments(projectId, c.id, merged)

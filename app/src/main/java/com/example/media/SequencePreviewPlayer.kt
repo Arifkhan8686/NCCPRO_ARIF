@@ -49,6 +49,7 @@ data class PlaybackSnapshot(
     val clipWindows: List<ClipTimelineWindow> = emptyList(),
     val isMuted: Boolean = false,
     val isLooping: Boolean = true,
+    val activePlaybackSpeed: Float = 1f,
     val playerError: String? = null,
 )
 
@@ -74,6 +75,7 @@ class SequencePreviewPlayer(context: Context) {
     private var windows: List<ClipTimelineWindow> = emptyList()
     private var loadedClipSignature: String? = null
     private var activeSimulatedElapsedMs: Long = 0L
+    private var lastAppliedPlaybackSpeed: Float = 1f
     private var isPlayingInternal: Boolean = false
 
     private val _snapshot = MutableStateFlow(PlaybackSnapshot())
@@ -187,6 +189,15 @@ class SequencePreviewPlayer(context: Context) {
         val offsetInClip = (clamped - window.startMs).coerceIn(0L, window.clip.durationMs)
 
         val (transType, transProgress) = computeTransitionState(index, window.clip, offsetInClip)
+        val instantSpeed = if (window.clip.mediaType == MediaType.VIDEO.id) {
+            window.clip.parsedSpeedCurve().speedAtTimelineOffset(
+                timelineOffsetMs = offsetInClip,
+                sourceSpanMs = window.clip.trimmedSourceSpanMs,
+                isReversed = window.clip.isReversed,
+            )
+        } else {
+            1f
+        }
 
         _snapshot.value = _snapshot.value.copy(
             positionMs = clamped,
@@ -199,6 +210,7 @@ class SequencePreviewPlayer(context: Context) {
             activeTransitionProgress = transProgress,
             clipWindows = windows,
             isPlaying = keepPlaying,
+            activePlaybackSpeed = instantSpeed,
             playerError = null,
         )
 
@@ -306,7 +318,7 @@ class SequencePreviewPlayer(context: Context) {
         val trimStart = clip.trimStartMs.coerceAtLeast(0L)
         val trimEnd = clip.effectiveTrimEndMs.coerceAtLeast(trimStart + 300L)
         val sourceSpan = (trimEnd - trimStart).coerceAtLeast(300L)
-        val speed = clip.speed.coerceIn(0.25f, 4.0f)
+        val curve = clip.parsedSpeedCurve()
         val signature = buildClipSignature(clip)
 
         if (loadedClipSignature != signature) {
@@ -326,13 +338,18 @@ class SequencePreviewPlayer(context: Context) {
             exoPlayer.prepare()
         }
 
-        val sourceSeekPos = if (clip.isReversed) {
-            (sourceSpan - (timelineOffsetMs * speed).toLong()).coerceIn(0L, sourceSpan)
-        } else {
-            (timelineOffsetMs * speed).toLong().coerceIn(0L, sourceSpan)
-        }
+        val sourceSeekPos = curve.sourceOffsetForTimelineOffset(
+            timelineOffsetMs = timelineOffsetMs,
+            sourceSpanMs = sourceSpan,
+            isReversed = clip.isReversed,
+        ).coerceIn(0L, sourceSpan)
 
-        exoPlayer.playbackParameters = PlaybackParameters(speed)
+        val instantSpeed = curve.speedAtSourceFraction(
+            (sourceSeekPos.toFloat() / sourceSpan.toFloat()).coerceIn(0f, 1f)
+        ).coerceIn(0.25f, 4.0f)
+
+        exoPlayer.playbackParameters = PlaybackParameters(instantSpeed)
+        lastAppliedPlaybackSpeed = instantSpeed
         applyVideoClipAudioEnvelope(clip, timelineOffsetMs)
         exoPlayer.seekTo(sourceSeekPos)
 
@@ -421,9 +438,19 @@ class SequencePreviewPlayer(context: Context) {
                 val clip = window.clip
 
                 if (clip.mediaType == MediaType.VIDEO.id && !clip.isReversed) {
-                    val speed = clip.speed.coerceIn(0.25f, 4.0f)
-                    val timelinePosInClip = (exoPlayer.currentPosition / speed).toLong()
+                    val curve = clip.parsedSpeedCurve()
+                    val span = clip.trimmedSourceSpanMs.coerceAtLeast(300L)
+                    val sourcePos = exoPlayer.currentPosition.coerceIn(0L, span)
+                    val timelinePosInClip = curve.timelineOffsetForSourceOffset(sourcePos, span)
                         .coerceIn(0L, clip.durationMs)
+                    val instantSpeed = curve.speedAtSourceFraction(
+                        (sourcePos.toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                    ).coerceIn(0.25f, 4.0f)
+                    if (abs(instantSpeed - lastAppliedPlaybackSpeed) >= 0.03f) {
+                        exoPlayer.playbackParameters = PlaybackParameters(instantSpeed)
+                        lastAppliedPlaybackSpeed = instantSpeed
+                    }
+
                     val globalPos = (window.startMs + timelinePosInClip).coerceAtMost(total)
                     val (transType, transProgress) = computeTransitionState(currentIdx, clip, timelinePosInClip)
                     applyVideoClipAudioEnvelope(clip, timelinePosInClip)
@@ -435,25 +462,35 @@ class SequencePreviewPlayer(context: Context) {
                         activeClipProgress = (timelinePosInClip.toFloat() / clip.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
                         activeTransition = transType,
                         activeTransitionProgress = transProgress,
+                        activePlaybackSpeed = instantSpeed,
                     )
                     if (timelinePosInClip >= clip.durationMs - 25L && exoPlayer.playbackState == Player.STATE_ENDED) {
                         advanceFromActiveClip()
                     }
                 } else {
-                    // Photo slide OR Reversed video stepping
+                    // Photo slide OR Reversed video stepping (supports variable speed curves in reverse too)
                     activeSimulatedElapsedMs += deltaMs
                     if (activeSimulatedElapsedMs >= clip.durationMs) {
                         reverseSeekAccumMs = 0L
                         advanceFromActiveClip()
                     } else {
+                        var instantSpeed = 1f
                         if (clip.mediaType == MediaType.VIDEO.id && clip.isReversed) {
+                            val curve = clip.parsedSpeedCurve()
+                            val span = clip.trimmedSourceSpanMs.coerceAtLeast(300L)
+                            instantSpeed = curve.speedAtTimelineOffset(
+                                timelineOffsetMs = activeSimulatedElapsedMs,
+                                sourceSpanMs = span,
+                                isReversed = true,
+                            )
                             reverseSeekAccumMs += deltaMs
                             if (reverseSeekAccumMs >= 66L) {
                                 reverseSeekAccumMs = 0L
-                                val speed = clip.speed.coerceIn(0.25f, 4.0f)
-                                val span = clip.trimmedSourceSpanMs
-                                val revSourcePos = (span - (activeSimulatedElapsedMs * speed).toLong())
-                                    .coerceIn(0L, span)
+                                val revSourcePos = curve.sourceOffsetForTimelineOffset(
+                                    timelineOffsetMs = activeSimulatedElapsedMs,
+                                    sourceSpanMs = span,
+                                    isReversed = true,
+                                ).coerceIn(0L, span)
                                 exoPlayer.seekTo(revSourcePos)
                             }
                         }
@@ -467,6 +504,7 @@ class SequencePreviewPlayer(context: Context) {
                             activeClipProgress = (activeSimulatedElapsedMs.toFloat() / clip.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
                             activeTransition = transType,
                             activeTransitionProgress = transProgress,
+                            activePlaybackSpeed = instantSpeed,
                         )
                     }
                 }

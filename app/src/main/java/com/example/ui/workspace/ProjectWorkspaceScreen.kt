@@ -98,6 +98,7 @@ import com.example.ui.workspace.components.FiltersColorGradingSheet
 import com.example.ui.workspace.components.MediaLibrarySheet
 import com.example.ui.workspace.components.MultiTrackTimelineSection
 import com.example.ui.workspace.components.Phase2MediaDock
+import com.example.ui.workspace.components.ReelCutoutSheet
 import com.example.ui.workspace.components.RichTextEditorSheet
 import com.example.ui.workspace.components.SlideshowSettingsSheet
 import com.example.ui.workspace.components.SoundEffectsSheet
@@ -120,6 +121,7 @@ fun ProjectWorkspaceScreen(
     onNavigateBack: () -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenExport: (Long) -> Unit = {},
+    onOpenCartoonStudio: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -170,6 +172,10 @@ fun ProjectWorkspaceScreen(
 
     // Phase 8 AI Tools Studio sheet
     var showAiToolsSheet by remember { mutableStateOf(false) }
+
+    // Reel Cutout Studio sheet (OVL subject cutout + motion presets)
+    var showCutoutSheet by remember { mutableStateOf(false) }
+    var cutoutOverlayToEdit by remember { mutableStateOf<TimelineTrackItemEntity?>(null) }
 
     LaunchedEffect(state.clips) {
         previewPlayer.setClips(state.clips)
@@ -245,6 +251,9 @@ fun ProjectWorkspaceScreen(
     val activeTrackItems = remember(state.trackItems, playbackSnapshot.positionMs) {
         val pos = playbackSnapshot.positionMs
         state.trackItems.filter { pos in it.startMs..it.endMs }
+    }
+    val allAudioTrackItems = remember(state.trackItems) {
+        state.trackItems.filter { it.trackType == TrackType.AUDIO.id }
     }
 
     val resolveActiveMainClip: () -> MediaClipEntity? = {
@@ -365,6 +374,7 @@ fun ProjectWorkspaceScreen(
                     exoPlayer = previewPlayer.exoPlayer,
                     snapshot = playbackSnapshot,
                     activeTrackItems = activeTrackItems,
+                    audioTrackItems = allAudioTrackItems,
                     liveAdjustmentsOverride = liveAdjustmentsOverride,
                     liveLookOverride = liveLookOverride,
                     aspectRatio = activeRatio,
@@ -458,19 +468,38 @@ fun ProjectWorkspaceScreen(
                     },
                     onEditSelectedLayer = {
                         val sel = state.selectedTrackItem
-                        when (sel?.trackType) {
-                            TrackType.TEXT.id -> {
+                        when {
+                            sel == null -> Unit
+                            sel.isCartoonLayer -> {
+                                previewPlayer.pause()
+                                onOpenCartoonStudio(project.id)
+                            }
+                            sel.trackType == TrackType.TEXT.id -> {
                                 textItemToEdit = sel
                                 showAddTextSheet = true
                             }
-                            TrackType.STICKER.id -> {
+                            sel.trackType == TrackType.STICKER.id -> {
                                 stickerItemToEdit = sel
                                 showAddStickerSheet = true
+                            }
+                            sel.trackType == TrackType.OVERLAY.id && sel.isReelCutout -> {
+                                previewPlayer.pause()
+                                cutoutOverlayToEdit = sel
+                                showCutoutSheet = true
                             }
                         }
                     },
                     onOpenFiltersSheet = { resolveActiveMainClip()?.let { clipForFilters = it } },
                     onOpenEffectsSheet = { resolveActiveMainClip()?.let { clipForEffects = it } },
+                    onOpenCutoutSheet = {
+                        previewPlayer.pause()
+                        cutoutOverlayToEdit = null
+                        showCutoutSheet = true
+                    },
+                    onOpenCartoonStudio = {
+                        previewPlayer.pause()
+                        onOpenCartoonStudio(project.id)
+                    },
                     onOpenAiTools = {
                         previewPlayer.pause()
                         showAiToolsSheet = true
@@ -595,9 +624,32 @@ fun ProjectWorkspaceScreen(
             clip = clip,
             onDismiss = { clipForSpeed = null },
             onApply = { adj ->
-                val msg = if (adj.isReversed) "Speed ${"%.2f".format(adj.speed)}x · Reverse ON"
-                else "Speed set to ${"%.2f".format(adj.speed)}x"
+                val isCurve = adj.speedCurveData.isNotBlank()
+                val msg = when {
+                    isCurve && adj.isReversed -> "Speed Curve applied · Reverse ON"
+                    isCurve -> "Speed Curve applied (avg ${"%.2f".format(adj.speed)}x)"
+                    adj.isReversed -> "Speed ${"%.2f".format(adj.speed)}x · Reverse ON"
+                    else -> "Speed set to ${"%.2f".format(adj.speed)}x"
+                }
                 viewModel.updateClipAdjustments(clip.id, adj, msg)
+            },
+        )
+    }
+
+    if (showCutoutSheet) {
+        ReelCutoutSheet(
+            activeClip = resolveActiveMainClip(),
+            activeClipOffsetMs = playbackSnapshot.activeClipOffsetMs,
+            playheadMs = playbackSnapshot.positionMs,
+            editingOverlayItem = cutoutOverlayToEdit,
+            onDismiss = {
+                showCutoutSheet = false
+                cutoutOverlayToEdit = null
+            },
+            onCommitCutout = { request ->
+                viewModel.commitReelCutout(request)
+                showCutoutSheet = false
+                cutoutOverlayToEdit = null
             },
         )
     }

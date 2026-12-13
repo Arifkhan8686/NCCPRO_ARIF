@@ -21,7 +21,9 @@ data class VideoAdjustments(
     val flipVertical: Boolean = false,
     val speed: Float = 1f,           // 0.25f..4.0f
     val isReversed: Boolean = false,
+    val speedCurveData: String = "", // Serialized SpeedCurve; empty = uniform speed
 ) {
+    fun resolvedSpeedCurve(): SpeedCurve = SpeedCurve.parse(speedCurveData, fallbackUniformSpeed = speed)
     val hasColorGrading: Boolean
         get() = brightness != 0f || contrast != 0f || saturation != 0f ||
             exposure != 0f || temperature != 0f || tint != 0f ||
@@ -133,6 +135,7 @@ data class VideoAdjustments(
             flipVertical = clip.flipVertical,
             speed = clip.speed,
             isReversed = clip.isReversed,
+            speedCurveData = clip.speedCurveData,
         )
     }
 }

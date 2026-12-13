@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoAwesomeMotion
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
@@ -159,6 +161,8 @@ fun MultiTrackTimelineSection(
     onEditSelectedLayer: () -> Unit,
     onOpenFiltersSheet: () -> Unit,
     onOpenEffectsSheet: () -> Unit,
+    onOpenCutoutSheet: () -> Unit = {},
+    onOpenCartoonStudio: () -> Unit = {},
     onOpenAiTools: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -523,6 +527,26 @@ fun MultiTrackTimelineSection(
                     testTag = "timeline_action_effects",
                 )
             }
+            item(key = "act_cutout") {
+                TimelineActionChip(
+                    label = "Cutout",
+                    icon = Icons.Rounded.AutoFixHigh,
+                    tint = ElectricCyan,
+                    enabled = true,
+                    onClick = onOpenCutoutSheet,
+                    testTag = "timeline_action_cutout",
+                )
+            }
+            item(key = "act_cartoon") {
+                TimelineActionChip(
+                    label = "Cartoon",
+                    icon = Icons.Rounded.Face,
+                    tint = ProGold,
+                    enabled = true,
+                    onClick = onOpenCartoonStudio,
+                    testTag = "timeline_action_cartoon",
+                )
+            }
             item(key = "act_ai_tools") {
                 TimelineActionChip(
                     label = "AI Tools",
@@ -632,12 +656,23 @@ fun MultiTrackTimelineSection(
             val selectedLayer = (timelineState.selection as? TimelineSelection.TrackItem)?.let { sel ->
                 trackItems.firstOrNull { it.id == sel.itemId }
             }
-            if (selectedLayer != null && (selectedLayer.trackType == TrackType.TEXT.id || selectedLayer.trackType == TrackType.STICKER.id)) {
+            if (selectedLayer != null && (
+                    selectedLayer.isCartoonLayer ||
+                        selectedLayer.trackType == TrackType.TEXT.id ||
+                        selectedLayer.trackType == TrackType.STICKER.id ||
+                        selectedLayer.isReelCutout
+                    )
+            ) {
                 item(key = "act_edit_layer_style") {
                     TimelineActionChip(
-                        label = if (selectedLayer.trackType == TrackType.TEXT.id) "Edit Text" else "Edit Sticker",
+                        label = when {
+                            selectedLayer.isCartoonLayer -> "Edit Cartoon"
+                            selectedLayer.trackType == TrackType.TEXT.id -> "Edit Text"
+                            selectedLayer.trackType == TrackType.STICKER.id -> "Edit Sticker"
+                            else -> "Edit Cutout"
+                        },
                         icon = Icons.Rounded.Edit,
-                        tint = ProGold,
+                        tint = if (selectedLayer.isReelCutout) ElectricCyan else ProGold,
                         enabled = true,
                         onClick = onEditSelectedLayer,
                         testTag = "timeline_action_edit_layer",
@@ -932,7 +967,9 @@ private fun MainVideoTrackRow(
                         if (hasCrop) {
                             Text("CROP", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
                         }
-                        if (kotlin.math.abs(clip.speed - 1f) > 0.04f) {
+                        if (clip.hasSpeedCurve) {
+                            Text("CURVE", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                        } else if (kotlin.math.abs(clip.speed - 1f) > 0.04f) {
                             Text("${"%.1f".format(clip.speed)}x", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ProGold)
                         }
                         if (clip.isReversed) {

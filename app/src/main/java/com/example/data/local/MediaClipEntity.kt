@@ -69,6 +69,8 @@ data class MediaClipEntity(
     val filterIntensity: Float = 1f,
     val effectId: String = "none",
     val effectIntensity: Float = 0.8f,
+    // Segment / Curve Speed Control (serialized normalized control points; empty = uniform speed)
+    val speedCurveData: String = "",
 ) {
     val effectiveSourceDurationMs: Long
         get() = if (sourceDurationMs > 0L) sourceDurationMs else durationMs.coerceAtLeast(500L)
@@ -78,4 +80,10 @@ data class MediaClipEntity(
 
     val trimmedSourceSpanMs: Long
         get() = (effectiveTrimEndMs - trimStartMs).coerceAtLeast(300L)
+
+    val hasSpeedCurve: Boolean
+        get() = speedCurveData.isNotBlank() && !parsedSpeedCurve().isUniform
+
+    fun parsedSpeedCurve(): com.example.data.model.SpeedCurve =
+        com.example.data.model.SpeedCurve.parse(speedCurveData, fallbackUniformSpeed = speed)
 }

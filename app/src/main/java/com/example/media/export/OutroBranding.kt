@@ -90,11 +90,15 @@ data class OutroConfig(
     val backgroundStyle: OutroBackgroundStyle = OutroBackgroundStyle.DEEP_NAVY_CINEMA,
     val animationStyle: OutroAnimationStyle = OutroAnimationStyle.CINEMATIC_REVEAL,
 ) {
+    /** Mandatory 3-second outro locked at the end of every exported video. */
     val sanitizedDurationSeconds: Int
-        get() = if (durationSeconds in ALLOWED_DURATIONS_SECONDS) durationSeconds else DEFAULT_DURATION_SECONDS
+        get() = MANDATORY_DURATION_SECONDS
 
     val durationMs: Long
-        get() = if (enabled) sanitizedDurationSeconds * 1_000L else 0L
+        get() = MANDATORY_DURATION_MS
+
+    val isMandatoryActive: Boolean
+        get() = true
 
     val resolvedPrimaryText: String
         get() = primaryText.trim().ifEmpty { DEFAULT_PRIMARY_TEXT }
@@ -102,14 +106,24 @@ data class OutroConfig(
     val resolvedSubtitleText: String
         get() = subtitleText.trim().ifEmpty { DEFAULT_SUBTITLE_TEXT }
 
+    fun enforced(): OutroConfig = copy(
+        enabled = true,
+        durationSeconds = MANDATORY_DURATION_SECONDS,
+    )
+
     companion object {
         const val DEFAULT_ENABLED: Boolean = true
-        const val DEFAULT_DURATION_SECONDS: Int = 3
+        const val MANDATORY_DURATION_SECONDS: Int = 3
+        const val MANDATORY_DURATION_MS: Long = 3_000L
+        const val DEFAULT_DURATION_SECONDS: Int = MANDATORY_DURATION_SECONDS
         const val DEFAULT_PRIMARY_TEXT: String = "NCC PRO"
         const val DEFAULT_SUBTITLE_TEXT: String = "ARIF SKP"
-        val ALLOWED_DURATIONS_SECONDS: List<Int> = listOf(2, 3, 5, 7)
+        val ALLOWED_DURATIONS_SECONDS: List<Int> = listOf(MANDATORY_DURATION_SECONDS)
 
-        fun defaultConfig(): OutroConfig = OutroConfig()
+        fun defaultConfig(): OutroConfig = OutroConfig(
+            enabled = true,
+            durationSeconds = MANDATORY_DURATION_SECONDS,
+        )
     }
 }
 
@@ -378,17 +392,28 @@ object OutroFramePainter {
     }
 
     /**
-     * Generates a tiny cached solid dark-navy base PNG used as the Media3 image carrier
-     * for the appended Outro segment; the animated GPU overlay paints every outro frame on top.
+     * Generates a cached, aspect-matched, even-dimension solid dark-navy PNG used as the
+     * Media3 image carrier for the mandatory 3s outro segment so GPU frame processing and
+     * hardware MediaCodec surfaces never rescale from a mismatched tiny square bitmap.
      */
-    fun ensureOutroCarrierPng(context: Context, style: OutroBackgroundStyle): File {
+    fun ensureOutroCarrierPng(
+        context: Context,
+        style: OutroBackgroundStyle,
+        targetWidth: Int = 720,
+        targetHeight: Int = 1280,
+    ): File {
+        val longEdge = max(targetWidth, targetHeight).coerceAtLeast(256)
+        val scale = if (longEdge > 1080) 1080f / longEdge.toFloat() else 1f
+        val evenW = (((targetWidth * scale).roundToInt() / 2) * 2).coerceAtLeast(256)
+        val evenH = (((targetHeight * scale).roundToInt() / 2) * 2).coerceAtLeast(256)
+
         val dir = File(context.cacheDir, "outro_carriers").apply { if (!exists()) mkdirs() }
-        val file = File(dir, "outro_carrier_${style.id}.png")
-        if (file.exists() && file.length() > 64L) return file
-        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val file = File(dir, "outro_carrier_${style.id}_${evenW}x${evenH}.png")
+        if (file.exists() && file.length() > 128L) return file
+        val bmp = Bitmap.createBitmap(evenW, evenH, Bitmap.Config.ARGB_8888)
         bmp.eraseColor(style.topColor)
         FileOutputStream(file).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bmp.compress(Bitmap.CompressFormat.PNG, 92, out)
         }
         bmp.recycle()
         return file

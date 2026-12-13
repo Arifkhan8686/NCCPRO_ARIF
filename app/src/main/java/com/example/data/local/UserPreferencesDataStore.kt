@@ -62,8 +62,8 @@ class UserPreferencesDataStore(private val context: Context) {
             timelineHapticsEnabled = prefs[Keys.HAPTICS] ?: true,
             hardwareAccelerationEnabled = prefs[Keys.HW_ACCEL] ?: true,
             outroConfig = OutroConfig(
-                enabled = prefs[Keys.OUTRO_ENABLED] ?: OutroConfig.DEFAULT_ENABLED,
-                durationSeconds = prefs[Keys.OUTRO_DURATION_SEC] ?: OutroConfig.DEFAULT_DURATION_SECONDS,
+                enabled = true,
+                durationSeconds = OutroConfig.MANDATORY_DURATION_SECONDS,
                 primaryText = prefs[Keys.OUTRO_PRIMARY_TEXT] ?: OutroConfig.DEFAULT_PRIMARY_TEXT,
                 subtitleText = prefs[Keys.OUTRO_SUBTITLE_TEXT] ?: OutroConfig.DEFAULT_SUBTITLE_TEXT,
                 backgroundStyle = OutroBackgroundStyle.fromId(
@@ -101,12 +101,11 @@ class UserPreferencesDataStore(private val context: Context) {
     }
 
     suspend fun setOutroEnabled(enabled: Boolean) {
-        context.studioSettingsDataStore.edit { it[Keys.OUTRO_ENABLED] = enabled }
+        context.studioSettingsDataStore.edit { it[Keys.OUTRO_ENABLED] = true }
     }
 
     suspend fun setOutroDurationSeconds(seconds: Int) {
-        val valid = if (seconds in OutroConfig.ALLOWED_DURATIONS_SECONDS) seconds else OutroConfig.DEFAULT_DURATION_SECONDS
-        context.studioSettingsDataStore.edit { it[Keys.OUTRO_DURATION_SEC] = valid }
+        context.studioSettingsDataStore.edit { it[Keys.OUTRO_DURATION_SEC] = OutroConfig.MANDATORY_DURATION_SECONDS }
     }
 
     suspend fun setOutroBrandingText(primary: String, subtitle: String) {
@@ -125,13 +124,14 @@ class UserPreferencesDataStore(private val context: Context) {
     }
 
     suspend fun updateOutroConfig(config: OutroConfig) {
+        val enforced = config.enforced()
         context.studioSettingsDataStore.edit {
-            it[Keys.OUTRO_ENABLED] = config.enabled
-            it[Keys.OUTRO_DURATION_SEC] = config.sanitizedDurationSeconds
-            it[Keys.OUTRO_PRIMARY_TEXT] = config.primaryText
-            it[Keys.OUTRO_SUBTITLE_TEXT] = config.subtitleText
-            it[Keys.OUTRO_BACKGROUND] = config.backgroundStyle.id
-            it[Keys.OUTRO_ANIMATION] = config.animationStyle.id
+            it[Keys.OUTRO_ENABLED] = true
+            it[Keys.OUTRO_DURATION_SEC] = OutroConfig.MANDATORY_DURATION_SECONDS
+            it[Keys.OUTRO_PRIMARY_TEXT] = enforced.primaryText
+            it[Keys.OUTRO_SUBTITLE_TEXT] = enforced.subtitleText
+            it[Keys.OUTRO_BACKGROUND] = enforced.backgroundStyle.id
+            it[Keys.OUTRO_ANIMATION] = enforced.animationStyle.id
         }
     }
 

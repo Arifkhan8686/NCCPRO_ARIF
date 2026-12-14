@@ -5,11 +5,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,14 +21,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material3.Button
@@ -53,52 +58,71 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.NccProApplication
 import com.example.R
 import com.example.core.TimeFormatter
 import com.example.data.local.MediaClipEntity
+import com.example.data.local.TimelineTrackItemEntity
 import com.example.data.model.AspectRatioPreset
+import com.example.data.model.CapCutPrimaryTool
+import com.example.data.model.ClipLookOverride
+import com.example.data.model.EditorTrackLane
+import com.example.data.model.MediaType
+import com.example.data.model.StudioTextPresets
+import com.example.data.model.SubtitleStylePreset
+import com.example.data.model.TrackType
 import com.example.data.model.VideoAdjustments
 import com.example.media.SequencePreviewPlayer
+import com.example.ui.ai.AiStudioViewModel
+import com.example.ui.ai.WorkspaceAiToolsSheet
 import com.example.ui.components.RenameProjectDialog
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.LocalNccProPalette
 import com.example.ui.theme.NavyBorder
 import com.example.ui.theme.NavyBorderSubtle
 import com.example.ui.theme.NavyCard
 import com.example.ui.theme.NavySurface
 import com.example.ui.theme.NavyVoid
+import com.example.ui.theme.NccProTheme
 import com.example.ui.theme.ProGold
-import com.example.ui.theme.ProGoldContainer
-import com.example.ui.theme.StatusEmerald
-import com.example.ui.theme.StatusEmeraldContainer
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.data.local.TimelineTrackItemEntity
-import com.example.data.model.ClipLookOverride
-import com.example.data.model.StudioTextPresets
-import com.example.data.model.SubtitleStylePreset
-import com.example.data.model.TrackType
 import com.example.ui.workspace.components.AudioClipEditorSheet
 import com.example.ui.workspace.components.AudioStudioHubSheet
+import com.example.ui.workspace.components.CapCutBeautySheet
+import com.example.ui.workspace.components.CapCutBottomToolbar
+import com.example.ui.workspace.components.CapCutFadeSheet
+import com.example.ui.workspace.components.CapCutMoreToolsHubSheet
 import com.example.ui.workspace.components.ClipCropSheet
 import com.example.ui.workspace.components.ClipTransitionSheet
 import com.example.ui.workspace.components.ClipTrimSheet
 import com.example.ui.workspace.components.ColorAdjustSheet
 import com.example.ui.workspace.components.FiltersColorGradingSheet
+import com.example.ui.workspace.components.KeyframeStudioSheet
+import com.example.ui.workspace.components.MaskEditorSheet
 import com.example.ui.workspace.components.MediaLibrarySheet
 import com.example.ui.workspace.components.MultiTrackTimelineSection
-import com.example.ui.workspace.components.Phase2MediaDock
+import com.example.ui.workspace.components.OverlayStudioSheet
 import com.example.ui.workspace.components.ReelCutoutSheet
+import com.example.ui.workspace.components.RemoveBgSheet
 import com.example.ui.workspace.components.RichTextEditorSheet
 import com.example.ui.workspace.components.SlideshowSettingsSheet
 import com.example.ui.workspace.components.SoundEffectsSheet
@@ -106,17 +130,13 @@ import com.example.ui.workspace.components.SpeedControlSheet
 import com.example.ui.workspace.components.StickerStudioSheet
 import com.example.ui.workspace.components.SubtitlesCaptionsSheet
 import com.example.ui.workspace.components.TransformOpacitySheet
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.NccProApplication
-import com.example.ui.ai.AiStudioViewModel
-import com.example.ui.ai.WorkspaceAiToolsSheet
-import com.example.ui.workspace.components.KeyframeStudioSheet
-import com.example.ui.workspace.components.MaskEditorSheet
-import com.example.ui.workspace.components.OverlayStudioSheet
-import com.example.ui.workspace.components.RemoveBgSheet
 import com.example.ui.workspace.components.VideoEffectsSheet
 import com.example.ui.workspace.components.VideoPreviewStage
 import com.example.ui.workspace.components.VoiceRecorderSheet
+
+private val CapCutCanvasBg = Color(0xFF090B11)
+private val CapCutHeaderBg = Color(0xFF0E1119)
+private val CapCutPillBg = Color(0xFF171C28)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -129,6 +149,35 @@ fun ProjectWorkspaceScreen(
     onOpenThreeDStudio: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // Always enforce modern dark CapCut-style editor palette inside the video editor workspace
+    val currentAccent = LocalNccProPalette.current.accentColor
+    NccProTheme(
+        themeMode = AppThemeMode.DARK_NAVY,
+        accentColor = currentAccent,
+    ) {
+        ProjectWorkspaceDarkCapCutContent(
+            viewModel = viewModel,
+            onNavigateBack = onNavigateBack,
+            onOpenProject = onOpenProject,
+            onOpenExport = onOpenExport,
+            onOpenCartoonStudio = onOpenCartoonStudio,
+            onOpenThreeDStudio = onOpenThreeDStudio,
+            modifier = modifier,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ProjectWorkspaceDarkCapCutContent(
+    viewModel: ProjectWorkspaceViewModel,
+    onNavigateBack: () -> Unit,
+    onOpenProject: (Long) -> Unit,
+    onOpenExport: (Long) -> Unit,
+    onOpenCartoonStudio: (Long) -> Unit,
+    onOpenThreeDStudio: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -139,54 +188,55 @@ fun ProjectWorkspaceScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var activePrimaryTool by remember { mutableStateOf<CapCutPrimaryTool?>(null) }
+
     var showRenameDialog by remember { mutableStateOf(false) }
     var showMediaLibrarySheet by remember { mutableStateOf(false) }
     var showSlideshowSheet by remember { mutableStateOf(false) }
     var showSpecsSheet by remember { mutableStateOf(false) }
 
-    // Phase 3 sheets
+    // Clip & timeline sheets
     var clipToTrim by remember { mutableStateOf<MediaClipEntity?>(null) }
     var clipToCrop by remember { mutableStateOf<MediaClipEntity?>(null) }
     var clipForTransition by remember { mutableStateOf<MediaClipEntity?>(null) }
     var showAddTextSheet by remember { mutableStateOf(false) }
     var showAddStickerSheet by remember { mutableStateOf(false) }
 
-    // Phase 4 sheets + real-time preview override
+    // Video adjustments, speed, beauty & fade sheets
     var clipToAdjust by remember { mutableStateOf<MediaClipEntity?>(null) }
     var clipToTransform by remember { mutableStateOf<MediaClipEntity?>(null) }
     var clipForSpeed by remember { mutableStateOf<MediaClipEntity?>(null) }
+    var clipForBeauty by remember { mutableStateOf<MediaClipEntity?>(null) }
+    var showFadeSheet by remember { mutableStateOf(false) }
     var liveAdjustmentsOverride by remember { mutableStateOf<VideoAdjustments?>(null) }
 
-    // Phase 5 Audio Editing sheets
+    // Audio sheets
     var showAudioHubSheet by remember { mutableStateOf(false) }
     var showVoiceRecorderSheet by remember { mutableStateOf(false) }
     var showSoundEffectsSheet by remember { mutableStateOf(false) }
     var audioTrackItemToMix by remember { mutableStateOf<TimelineTrackItemEntity?>(null) }
     var videoClipToMix by remember { mutableStateOf<MediaClipEntity?>(null) }
 
-    // Phase 6 Text, Stickers & Auto Captions sheets
+    // Text, Stickers & Captions sheets
     var textItemToEdit by remember { mutableStateOf<TimelineTrackItemEntity?>(null) }
     var stickerItemToEdit by remember { mutableStateOf<TimelineTrackItemEntity?>(null) }
     var showSubtitlesSheet by remember { mutableStateOf(false) }
     var pendingSrtImportPreset by remember { mutableStateOf<SubtitleStylePreset>(StudioTextPresets.subtitlePresets.first()) }
 
-    // Phase 7 Filters, Effects & Color Grading sheets + live preview override
+    // Filters & Effects sheets
     var clipForFilters by remember { mutableStateOf<MediaClipEntity?>(null) }
     var clipForEffects by remember { mutableStateOf<MediaClipEntity?>(null) }
     var liveLookOverride by remember { mutableStateOf<ClipLookOverride?>(null) }
 
-    // Phase 8 AI Tools Studio sheet
+    // AI, Cutout, Essential 4 Tools & More Hub
     var showAiToolsSheet by remember { mutableStateOf(false) }
-
-    // Reel Cutout Studio sheet (OVL subject cutout + motion presets)
     var showCutoutSheet by remember { mutableStateOf(false) }
     var cutoutOverlayToEdit by remember { mutableStateOf<TimelineTrackItemEntity?>(null) }
-
-    // 4 Essential Editing Tools sheets (Overlay Studio, Mask, Keyframes, Remove BG)
     var showOverlayStudioSheet by remember { mutableStateOf(false) }
     var showMaskSheet by remember { mutableStateOf(false) }
     var showKeyframeSheet by remember { mutableStateOf(false) }
     var showRemoveBgSheet by remember { mutableStateOf(false) }
+    var showMoreToolsHub by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.clips) {
         previewPlayer.setClips(state.clips)
@@ -215,6 +265,7 @@ fun ProjectWorkspaceScreen(
         }
     }
 
+    // Zero-Permission Photo Picker & SAF Document Launchers
     val multipleMediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25),
         onResult = { uris -> if (uris.isNotEmpty()) viewModel.importMediaUris(uris) },
@@ -222,6 +273,22 @@ fun ProjectWorkspaceScreen(
     val overlayPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> if (uri != null) viewModel.importOverlayMedia(uri, playbackSnapshot.positionMs) },
+    )
+    val videoOverlayPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) viewModel.importOverlayWithKind(uri, "Video", playbackSnapshot.positionMs) },
+    )
+    val photoOverlayPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) viewModel.importOverlayWithKind(uri, "Photo", playbackSnapshot.positionMs) },
+    )
+    val pngOverlayPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri -> if (uri != null) viewModel.importOverlayWithKind(uri, "PNG", playbackSnapshot.positionMs) },
+    )
+    val gifOverlayPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri -> if (uri != null) viewModel.importOverlayWithKind(uri, "GIF", playbackSnapshot.positionMs) },
     )
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -255,124 +322,200 @@ fun ProjectWorkspaceScreen(
     val launchOverlayPicker = {
         overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
+    val launchVideoOverlayPicker = {
+        videoOverlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+    }
+    val launchPhotoOverlayPicker = {
+        photoOverlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    val launchPngOverlayPicker = {
+        pngOverlayPicker.launch(arrayOf("image/png"))
+    }
+    val launchGifOverlayPicker = {
+        gifOverlayPicker.launch(arrayOf("image/gif"))
+    }
     val launchAudioPicker = {
         audioPicker.launch(arrayOf("audio/*"))
     }
 
-    val activeTrackItems = remember(state.trackItems, playbackSnapshot.positionMs) {
+    val trackControls = state.timeline.trackControls
+    val activeTrackItems = remember(state.trackItems, playbackSnapshot.positionMs, trackControls) {
         val pos = playbackSnapshot.positionMs
-        state.trackItems.filter { pos in it.startMs..it.endMs }
+        state.trackItems.filter { item ->
+            val lane = when (TrackType.fromId(item.trackType)) {
+                TrackType.OVERLAY -> EditorTrackLane.OVERLAY
+                TrackType.TEXT -> EditorTrackLane.TEXT
+                TrackType.STICKER -> EditorTrackLane.STICKER
+                TrackType.AUDIO -> EditorTrackLane.AUDIO
+            }
+            val hidden = trackControls[lane]?.isHidden == true
+            !hidden && pos in item.startMs..item.endMs
+        }
     }
-    val allAudioTrackItems = remember(state.trackItems) {
-        state.trackItems.filter { it.trackType == TrackType.AUDIO.id }
+    val allAudioTrackItems = remember(state.trackItems, trackControls) {
+        val mutedLane = trackControls[EditorTrackLane.AUDIO]?.isMuted == true
+        if (mutedLane) emptyList() else state.trackItems.filter { it.trackType == TrackType.AUDIO.id }
     }
 
     val resolveActiveMainClip: () -> MediaClipEntity? = {
         state.selectedMainClip ?: playbackSnapshot.activeClip ?: state.clips.firstOrNull()
     }
 
+    val openVolumeMixer = {
+        val selectedAudio = state.selectedTrackItem?.takeIf { it.trackType == TrackType.AUDIO.id }
+        if (selectedAudio != null) {
+            audioTrackItemToMix = selectedAudio
+            videoClipToMix = null
+        } else {
+            val activeClip = resolveActiveMainClip()
+            if (activeClip != null) {
+                videoClipToMix = activeClip
+                audioTrackItemToMix = null
+            } else {
+                val firstAudio = state.trackItems.firstOrNull { it.trackType == TrackType.AUDIO.id }
+                if (firstAudio != null) {
+                    audioTrackItemToMix = firstAudio
+                    videoClipToMix = null
+                }
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(NavyVoid)
+            .background(CapCutCanvasBg)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .testTag("capcut_workspace_root"),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 820.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .widthIn(max = 860.dp),
         ) {
-            // Compact Studio Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // 1. TOP DARK CAPCUT STUDIO HEADER (Zero clipped/overlapping text)
+            Surface(
+                color = CapCutHeaderBg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("capcut_top_header"),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = NavyCard,
-                    border = BorderStroke(1.dp, NavyBorderSubtle),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     IconButton(
                         onClick = {
                             previewPlayer.pause()
                             onNavigateBack()
                         },
-                        modifier = Modifier.testTag("workspace_back_button"),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CapCutPillBg)
+                            .testTag("workspace_back_button"),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(id = R.string.workspace_back_cd),
-                            tint = TextPrimary,
-                        )
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = project?.title ?: "Loading sequence…",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    project?.let {
-                        Text(
-                            text = "${it.aspectRatio} · ${it.targetResolution.uppercase()} · ${it.targetFps} FPS · ${TimeFormatter.formatDuration(state.totalDurationMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                project?.let {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (it.isDraft) ProGoldContainer else StatusEmeraldContainer,
-                    ) {
-                        Text(
-                            text = if (it.isDraft) {
-                                stringResource(id = R.string.workspace_draft_badge)
-                            } else {
-                                stringResource(id = R.string.workspace_active_badge)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (it.isDraft) ProGold else StatusEmerald,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
 
-                    Button(
-                        onClick = {
-                            previewPlayer.pause()
-                            onOpenExport(it.id)
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ProGold,
-                            contentColor = NavyVoid,
-                        ),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    // Project Title + Aspect Ratio / Resolution Pill (Tappable for Project Specs)
+                    Column(
                         modifier = Modifier
-                            .height(40.dp)
-                            .testTag("workspace_export_button"),
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = project != null) { showSpecsSheet = true }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("workspace_header_specs_trigger"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Publish,
-                            contentDescription = "Export video",
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text(
-                            text = "Export",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = project?.title ?: "NCC PRO Editor",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Project settings",
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        project?.let {
+                            Text(
+                                text = "${it.aspectRatio} · ${it.targetResolution.uppercase()} · ${it.targetFps}FPS · ${TimeFormatter.formatDuration(state.totalDurationMs)}",
+                                fontSize = 10.sp,
+                                color = Color(0xFF98A4BE),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    // Quick + Media Import Button
+                    Surface(
+                        onClick = launchAllMediaPicker,
+                        shape = RoundedCornerShape(10.dp),
+                        color = CapCutPillBg,
+                        border = BorderStroke(1.dp, Color(0xFF283147)),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("workspace_quick_add_media_btn"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add media",
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    // High-Contrast CapCut Export CTA Button
+                    project?.let {
+                        Button(
+                            onClick = {
+                                previewPlayer.pause()
+                                onOpenExport(it.id)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ProGold,
+                                contentColor = Color(0xFF090B11),
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(40.dp)
+                                .testTag("workspace_export_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Publish,
+                                contentDescription = "Export video",
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Export",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -380,209 +523,246 @@ fun ProjectWorkspaceScreen(
             if (project != null) {
                 val activeRatio = AspectRatioPreset.fromId(project.aspectRatio)
 
-                // Video Preview Stage with Phase 4 Live Effects, Transforms, Speed & Reverse
-                VideoPreviewStage(
-                    exoPlayer = previewPlayer.exoPlayer,
-                    snapshot = playbackSnapshot,
-                    activeTrackItems = activeTrackItems,
-                    audioTrackItems = allAudioTrackItems,
-                    liveAdjustmentsOverride = liveAdjustmentsOverride,
-                    liveLookOverride = liveLookOverride,
-                    aspectRatio = activeRatio,
-                    targetFps = project.targetFps,
-                    slideshowSettings = state.slideshowSettings,
-                    clipCount = state.clips.size,
-                    isImporting = state.isImporting,
-                    onTogglePlayPause = previewPlayer::togglePlayPause,
-                    onStepFrame = { delta -> previewPlayer.stepFrame(delta, project.targetFps) },
-                    onPreviousClip = previewPlayer::skipToPreviousClip,
-                    onNextClip = previewPlayer::skipToNextClip,
-                    onToggleMute = previewPlayer::toggleMute,
-                    onToggleLoop = previewPlayer::toggleLoop,
-                    onImportVideos = launchVideoPicker,
-                    onImportPhotos = launchPhotoPicker,
-                    selectedTrackItemId = state.selectedTrackItem?.id,
-                    onOverlayTransformCommit = { itemId, posX, posY, scale, rotationDeg ->
-                        val item = state.trackItems.firstOrNull { it.id == itemId }
-                        if (item != null) {
-                            viewModel.updateOverlayProperties(
-                                itemId = itemId,
-                                posX = posX,
-                                posY = posY,
-                                scale = scale,
-                                rotationDegrees = rotationDeg,
-                                opacity = item.opacity,
-                                blendMode = item.parsedBlendMode(),
-                                startMs = item.startMs,
-                                durationMs = item.durationMs,
-                                feedback = "",
-                            )
-                        }
-                    },
-                )
+                // 2. PREVIEW STAGE + TRANSPORT BAR + MIDDLE 6-TRACK DARK TIMELINE
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VideoPreviewStage(
+                        exoPlayer = previewPlayer.exoPlayer,
+                        snapshot = playbackSnapshot,
+                        activeTrackItems = activeTrackItems,
+                        audioTrackItems = allAudioTrackItems,
+                        liveAdjustmentsOverride = liveAdjustmentsOverride,
+                        liveLookOverride = liveLookOverride,
+                        aspectRatio = activeRatio,
+                        targetFps = project.targetFps,
+                        slideshowSettings = state.slideshowSettings,
+                        clipCount = state.clips.size,
+                        isImporting = state.isImporting,
+                        onTogglePlayPause = previewPlayer::togglePlayPause,
+                        onStepFrame = { delta -> previewPlayer.stepFrame(delta, project.targetFps) },
+                        onPreviousClip = previewPlayer::skipToPreviousClip,
+                        onNextClip = previewPlayer::skipToNextClip,
+                        onToggleMute = previewPlayer::toggleMute,
+                        onToggleLoop = previewPlayer::toggleLoop,
+                        onImportVideos = launchVideoPicker,
+                        onImportPhotos = launchPhotoPicker,
+                        selectedTrackItemId = state.selectedTrackItem?.id,
+                        onOverlayTransformCommit = { itemId, posX, posY, scale, rotationDeg ->
+                            val item = state.trackItems.firstOrNull { it.id == itemId }
+                            if (item != null && !item.isLocked) {
+                                viewModel.updateOverlayProperties(
+                                    itemId = itemId,
+                                    posX = posX,
+                                    posY = posY,
+                                    scale = scale,
+                                    rotationDegrees = rotationDeg,
+                                    opacity = item.opacity,
+                                    blendMode = item.parsedBlendMode(),
+                                    startMs = item.startMs,
+                                    durationMs = item.durationMs,
+                                    feedback = "",
+                                )
+                            }
+                        },
+                    )
 
-                // Multi-Track Timeline + Phase 3 & Phase 4 Pro Toolbar
-                MultiTrackTimelineSection(
-                    clips = state.clips,
-                    trackItems = state.trackItems,
-                    playback = playbackSnapshot,
-                    timelineState = state.timeline,
-                    onSeek = { pos -> previewPlayer.seekToSequencePosition(pos) },
-                    onSelectMainClip = viewModel::selectMainClip,
-                    onSelectTrackItem = viewModel::selectTrackItem,
-                    onMoveMainClip = viewModel::moveClip,
-                    onTrimMainClip = viewModel::trimMainClip,
-                    onMoveTrackItem = { id, start, dur ->
-                        viewModel.moveTrackItemWithSnap(id, start, dur, playbackSnapshot.positionMs)
-                    },
-                    onTrimTrackItem = viewModel::trimTrackItem,
-                    onOpenTransitionSheet = { clip -> clipForTransition = clip },
-                    onSplit = { viewModel.splitAtPlayhead(playbackSnapshot.positionMs) },
-                    onOpenTrimSheet = { resolveActiveMainClip()?.let { clipToTrim = it } },
-                    onOpenCropSheet = { resolveActiveMainClip()?.let { clipToCrop = it } },
-                    onOpenAdjustSheet = { resolveActiveMainClip()?.let { clipToAdjust = it } },
-                    onOpenTransformSheet = { resolveActiveMainClip()?.let { clipToTransform = it } },
-                    onOpenSpeedSheet = { resolveActiveMainClip()?.let { clipForSpeed = it } },
-                    onToggleReverse = { resolveActiveMainClip()?.let { viewModel.toggleReverseClip(it.id) } },
-                    onCaptureFreezeFrame = {
-                        previewPlayer.pause()
-                        viewModel.createFreezeFrameAtPlayhead(playbackSnapshot.positionMs)
-                    },
-                    onDuplicate = viewModel::duplicateSelected,
-                    onDelete = viewModel::deleteSelected,
-                    onUndo = viewModel::undo,
-                    onRedo = viewModel::redo,
-                    onToggleMagnetic = viewModel::toggleMagneticSnap,
-                    onZoomIn = viewModel::zoomIn,
-                    onZoomOut = viewModel::zoomOut,
-                    onPinchZoom = viewModel::scaleZoom,
-                    onQuickAddMedia = launchAllMediaPicker,
-                    onAddOverlay = launchOverlayPicker,
-                    onAddText = { showAddTextSheet = true },
-                    onAddSticker = { showAddStickerSheet = true },
-                    onAddAudio = { showAudioHubSheet = true },
-                    onOpenAudioMixSheet = {
-                        val selectedAudio = state.selectedTrackItem?.takeIf { it.trackType == TrackType.AUDIO.id }
-                        if (selectedAudio != null) {
-                            audioTrackItemToMix = selectedAudio
-                            videoClipToMix = null
-                        } else {
-                            val activeClip = resolveActiveMainClip()
-                            if (activeClip != null) {
-                                videoClipToMix = activeClip
-                                audioTrackItemToMix = null
-                            } else {
-                                val firstAudio = state.trackItems.firstOrNull { it.trackType == TrackType.AUDIO.id }
-                                if (firstAudio != null) {
-                                    audioTrackItemToMix = firstAudio
-                                    videoClipToMix = null
+                    // Dark 6-Track Timeline (V1, OVL, TXT, STK, AUD, FX)
+                    MultiTrackTimelineSection(
+                        clips = state.clips,
+                        trackItems = state.trackItems,
+                        playback = playbackSnapshot,
+                        timelineState = state.timeline,
+                        onSeek = { pos -> previewPlayer.seekToSequencePosition(pos) },
+                        onSelectMainClip = viewModel::selectMainClip,
+                        onSelectTrackItem = viewModel::selectTrackItem,
+                        onMoveMainClip = viewModel::moveClip,
+                        onTrimMainClip = viewModel::trimMainClip,
+                        onMoveTrackItem = { id, start, dur ->
+                            viewModel.moveTrackItemWithSnap(id, start, dur, playbackSnapshot.positionMs)
+                        },
+                        onTrimTrackItem = viewModel::trimTrackItem,
+                        onOpenTransitionSheet = { clip -> clipForTransition = clip },
+                        onSplit = { viewModel.splitAtPlayhead(playbackSnapshot.positionMs) },
+                        onOpenTrimSheet = { resolveActiveMainClip()?.let { clipToTrim = it } },
+                        onOpenCropSheet = { resolveActiveMainClip()?.let { clipToCrop = it } },
+                        onOpenAdjustSheet = { resolveActiveMainClip()?.let { clipToAdjust = it } },
+                        onOpenTransformSheet = { resolveActiveMainClip()?.let { clipToTransform = it } },
+                        onOpenSpeedSheet = { resolveActiveMainClip()?.let { clipForSpeed = it } },
+                        onToggleReverse = { resolveActiveMainClip()?.let { viewModel.toggleReverseClip(it.id) } },
+                        onCaptureFreezeFrame = {
+                            previewPlayer.pause()
+                            viewModel.createFreezeFrameAtPlayhead(playbackSnapshot.positionMs)
+                        },
+                        onDuplicate = viewModel::duplicateSelected,
+                        onDelete = viewModel::deleteSelected,
+                        onUndo = viewModel::undo,
+                        onRedo = viewModel::redo,
+                        onToggleMagnetic = viewModel::toggleMagneticSnap,
+                        onZoomIn = viewModel::zoomIn,
+                        onZoomOut = viewModel::zoomOut,
+                        onPinchZoom = viewModel::scaleZoom,
+                        onQuickAddMedia = launchAllMediaPicker,
+                        onAddOverlay = {
+                            previewPlayer.pause()
+                            showOverlayStudioSheet = true
+                        },
+                        onAddText = {
+                            textItemToEdit = null
+                            showAddTextSheet = true
+                        },
+                        onAddSticker = {
+                            stickerItemToEdit = null
+                            showAddStickerSheet = true
+                        },
+                        onAddAudio = { showAudioHubSheet = true },
+                        onOpenAudioMixSheet = openVolumeMixer,
+                        onOpenVoiceRecorder = {
+                            previewPlayer.pause()
+                            showVoiceRecorderSheet = true
+                        },
+                        onOpenSoundEffects = {
+                            previewPlayer.pause()
+                            showSoundEffectsSheet = true
+                        },
+                        onExtractAudio = {
+                            resolveActiveMainClip()?.let { viewModel.extractAudioFromVideoClip(it.id) }
+                        },
+                        onOpenCaptions = {
+                            previewPlayer.pause()
+                            showSubtitlesSheet = true
+                        },
+                        onEditSelectedLayer = {
+                            val sel = state.selectedTrackItem
+                            when {
+                                sel == null -> Unit
+                                sel.isThreeDLayer -> {
+                                    previewPlayer.pause()
+                                    onOpenThreeDStudio(project.id)
+                                }
+                                sel.isCartoonLayer -> {
+                                    previewPlayer.pause()
+                                    onOpenCartoonStudio(project.id)
+                                }
+                                sel.trackType == TrackType.TEXT.id -> {
+                                    textItemToEdit = sel
+                                    showAddTextSheet = true
+                                }
+                                sel.trackType == TrackType.STICKER.id -> {
+                                    stickerItemToEdit = sel
+                                    showAddStickerSheet = true
+                                }
+                                sel.trackType == TrackType.OVERLAY.id && sel.isReelCutout -> {
+                                    previewPlayer.pause()
+                                    cutoutOverlayToEdit = sel
+                                    showCutoutSheet = true
+                                }
+                                sel.trackType == TrackType.OVERLAY.id -> {
+                                    previewPlayer.pause()
+                                    showOverlayStudioSheet = true
                                 }
                             }
-                        }
-                    },
-                    onOpenVoiceRecorder = {
-                        previewPlayer.pause()
-                        showVoiceRecorderSheet = true
-                    },
-                    onOpenSoundEffects = {
-                        previewPlayer.pause()
-                        showSoundEffectsSheet = true
-                    },
-                    onExtractAudio = {
-                        resolveActiveMainClip()?.let { viewModel.extractAudioFromVideoClip(it.id) }
-                    },
-                    onOpenCaptions = {
-                        previewPlayer.pause()
-                        showSubtitlesSheet = true
-                    },
-                    onEditSelectedLayer = {
-                        val sel = state.selectedTrackItem
-                        when {
-                            sel == null -> Unit
-                            sel.isThreeDLayer -> {
-                                previewPlayer.pause()
-                                onOpenThreeDStudio(project.id)
-                            }
-                            sel.isCartoonLayer -> {
-                                previewPlayer.pause()
-                                onOpenCartoonStudio(project.id)
-                            }
-                            sel.trackType == TrackType.TEXT.id -> {
-                                textItemToEdit = sel
-                                showAddTextSheet = true
-                            }
-                            sel.trackType == TrackType.STICKER.id -> {
-                                stickerItemToEdit = sel
-                                showAddStickerSheet = true
-                            }
-                            sel.trackType == TrackType.OVERLAY.id && sel.isReelCutout -> {
-                                previewPlayer.pause()
-                                cutoutOverlayToEdit = sel
-                                showCutoutSheet = true
-                            }
-                            sel.trackType == TrackType.OVERLAY.id -> {
+                        },
+                        onOpenFiltersSheet = { resolveActiveMainClip()?.let { clipForFilters = it } },
+                        onOpenEffectsSheet = { resolveActiveMainClip()?.let { clipForEffects = it } },
+                        onOpenCutoutSheet = {
+                            previewPlayer.pause()
+                            cutoutOverlayToEdit = null
+                            showCutoutSheet = true
+                        },
+                        onOpenCartoonStudio = {
+                            previewPlayer.pause()
+                            onOpenCartoonStudio(project.id)
+                        },
+                        onOpenThreeDStudio = {
+                            previewPlayer.pause()
+                            onOpenThreeDStudio(project.id)
+                        },
+                        onOpenAiTools = {
+                            previewPlayer.pause()
+                            showAiToolsSheet = true
+                        },
+                        onOpenOverlayStudio = {
+                            previewPlayer.pause()
+                            showOverlayStudioSheet = true
+                        },
+                        onOpenMaskSheet = {
+                            previewPlayer.pause()
+                            showMaskSheet = true
+                        },
+                        onOpenKeyframeSheet = {
+                            previewPlayer.pause()
+                            showKeyframeSheet = true
+                        },
+                        onOpenRemoveBgSheet = {
+                            previewPlayer.pause()
+                            showRemoveBgSheet = true
+                        },
+                        onToggleQuickKeyframe = {
+                            viewModel.toggleQuickKeyframeAtPlayhead(
+                                activeClip = resolveActiveMainClip(),
+                                selectedTrackItem = state.selectedTrackItem,
+                                playheadMs = playbackSnapshot.positionMs,
+                                activeClipOffsetMs = playbackSnapshot.activeClipOffsetMs,
+                            )
+                        },
+                        showLegacyActionBar = false,
+                    )
+                }
+
+                // 3. PINNED DARK CAPCUT BOTTOM TOOLBAR IN EXACT PRIMARY ORDER
+                CapCutBottomToolbar(
+                    activeTool = activePrimaryTool,
+                    hasMedia = state.clips.isNotEmpty() || state.trackItems.isNotEmpty(),
+                    onSelectTool = { tool ->
+                        activePrimaryTool = tool
+                        when (tool) {
+                            CapCutPrimaryTool.TRIM -> resolveActiveMainClip()?.let { clipToTrim = it }
+                            CapCutPrimaryTool.SPLIT -> viewModel.splitAtPlayhead(playbackSnapshot.positionMs)
+                            CapCutPrimaryTool.SPEED -> resolveActiveMainClip()?.let { clipForSpeed = it }
+                            CapCutPrimaryTool.VOLUME -> openVolumeMixer()
+                            CapCutPrimaryTool.FADE -> showFadeSheet = true
+                            CapCutPrimaryTool.FILTERS -> resolveActiveMainClip()?.let { clipForFilters = it }
+                            CapCutPrimaryTool.EFFECTS -> resolveActiveMainClip()?.let { clipForEffects = it }
+                            CapCutPrimaryTool.BEAUTY -> resolveActiveMainClip()?.let { clipForBeauty = it }
+                            CapCutPrimaryTool.OVERLAY -> {
                                 previewPlayer.pause()
                                 showOverlayStudioSheet = true
                             }
+                            CapCutPrimaryTool.REMOVE_BG -> {
+                                previewPlayer.pause()
+                                showRemoveBgSheet = true
+                            }
+                            CapCutPrimaryTool.KEYFRAME -> {
+                                previewPlayer.pause()
+                                showKeyframeSheet = true
+                            }
+                            CapCutPrimaryTool.MASK -> {
+                                previewPlayer.pause()
+                                showMaskSheet = true
+                            }
+                            CapCutPrimaryTool.TEXT -> {
+                                val selText = state.selectedTrackItem?.takeIf { it.trackType == TrackType.TEXT.id }
+                                textItemToEdit = selText
+                                showAddTextSheet = true
+                            }
+                            CapCutPrimaryTool.STICKER -> {
+                                val selSticker = state.selectedTrackItem?.takeIf { it.trackType == TrackType.STICKER.id }
+                                stickerItemToEdit = selSticker
+                                showAddStickerSheet = true
+                            }
+                            CapCutPrimaryTool.MORE -> {
+                                previewPlayer.pause()
+                                showMoreToolsHub = true
+                            }
                         }
                     },
-                    onOpenFiltersSheet = { resolveActiveMainClip()?.let { clipForFilters = it } },
-                    onOpenEffectsSheet = { resolveActiveMainClip()?.let { clipForEffects = it } },
-                    onOpenCutoutSheet = {
-                        previewPlayer.pause()
-                        cutoutOverlayToEdit = null
-                        showCutoutSheet = true
-                    },
-                    onOpenCartoonStudio = {
-                        previewPlayer.pause()
-                        onOpenCartoonStudio(project.id)
-                    },
-                    onOpenThreeDStudio = {
-                        previewPlayer.pause()
-                        onOpenThreeDStudio(project.id)
-                    },
-                    onOpenAiTools = {
-                        previewPlayer.pause()
-                        showAiToolsSheet = true
-                    },
-                    onOpenOverlayStudio = {
-                        previewPlayer.pause()
-                        showOverlayStudioSheet = true
-                    },
-                    onOpenMaskSheet = {
-                        previewPlayer.pause()
-                        showMaskSheet = true
-                    },
-                    onOpenKeyframeSheet = {
-                        previewPlayer.pause()
-                        showKeyframeSheet = true
-                    },
-                    onOpenRemoveBgSheet = {
-                        previewPlayer.pause()
-                        showRemoveBgSheet = true
-                    },
-                    onToggleQuickKeyframe = {
-                        viewModel.toggleQuickKeyframeAtPlayhead(
-                            activeClip = resolveActiveMainClip(),
-                            selectedTrackItem = state.selectedTrackItem,
-                            playheadMs = playbackSnapshot.positionMs,
-                            activeClipOffsetMs = playbackSnapshot.activeClipOffsetMs,
-                        )
-                    },
                 )
-
-                // Media Import, Library, Slideshow & Specs Dock
-                Phase2MediaDock(
-                    photoCount = state.photoCount,
-                    onImportVideos = launchVideoPicker,
-                    onImportPhotos = launchPhotoPicker,
-                    onOpenGalleryBrowser = launchGalleryBrowser,
-                    onOpenMediaLibrary = { showMediaLibrarySheet = true },
-                    onOpenSlideshow = { showSlideshowSheet = true },
-                    onOpenSpecs = { showSpecsSheet = true },
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
             }
         }
 
@@ -590,14 +770,128 @@ fun ProjectWorkspaceScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(14.dp),
+                .padding(bottom = 78.dp, start = 14.dp, end = 14.dp),
         )
     }
 
-    // Phase 5 Audio Editing Sheets
+    // --- CAPCUT MODULAR SHEETS & HUBS ---
+
+    // Beauty & Portrait Sheet
+    clipForBeauty?.let { clip ->
+        CapCutBeautySheet(
+            clip = clip,
+            clipCount = state.clips.size,
+            onLivePreview = { liveAdjustmentsOverride = it },
+            onDismiss = {
+                liveAdjustmentsOverride = null
+                clipForBeauty = null
+            },
+            onApply = { beauty, applyAll ->
+                liveAdjustmentsOverride = null
+                viewModel.applyBeautyRetouch(clip.id, beauty, applyAll)
+            },
+        )
+    }
+
+    // Fade In / Fade Out Sheet
+    if (showFadeSheet) {
+        val selectedAudio = state.selectedTrackItem?.takeIf { it.trackType == TrackType.AUDIO.id }
+        val activeClip = resolveActiveMainClip()
+        CapCutFadeSheet(
+            targetLabel = selectedAudio?.label ?: activeClip?.displayName ?: "Active Clip",
+            initialFadeInMs = selectedAudio?.fadeInMs ?: activeClip?.fadeInMs ?: 0L,
+            initialFadeOutMs = selectedAudio?.fadeOutMs ?: activeClip?.fadeOutMs ?: 0L,
+            onDismiss = { showFadeSheet = false },
+            onApplyFade = { fadeIn, fadeOut, applyTrans ->
+                viewModel.applyFadeSettings(
+                    clipId = if (selectedAudio == null) activeClip?.id else null,
+                    audioItemId = selectedAudio?.id,
+                    fadeInMs = fadeIn,
+                    fadeOutMs = fadeOut,
+                    applyFadeTransition = applyTrans,
+                )
+            },
+        )
+    }
+
+    // Categorized "More" Pro Tools Hub
+    if (showMoreToolsHub && project != null) {
+        val activeClip = resolveActiveMainClip()
+        val selectedAudio = state.selectedTrackItem?.takeIf { it.trackType == TrackType.AUDIO.id }
+        CapCutMoreToolsHubSheet(
+            project = project,
+            clips = state.clips,
+            activeClip = activeClip,
+            selectedAudioItem = selectedAudio,
+            timelineState = state.timeline,
+            onDismiss = { showMoreToolsHub = false },
+            onImportVideos = launchVideoPicker,
+            onImportPhotos = launchPhotoPicker,
+            onImportAudio = launchAudioPicker,
+            onImportPng = launchPngOverlayPicker,
+            onImportGif = launchGifOverlayPicker,
+            onImportMultiple = launchAllMediaPicker,
+            onOpenMediaLibrary = { showMediaLibrarySheet = true },
+            onOpenSlideshow = { showSlideshowSheet = true },
+            onOpenCrop = { activeClip?.let { clipToCrop = it } },
+            onOpenTransform = { activeClip?.let { clipToTransform = it } },
+            onOpenAdjust = { activeClip?.let { clipToAdjust = it } },
+            onRotate90 = { activeClip?.let { viewModel.rotateClip90(it.id) } },
+            onFlipH = { activeClip?.let { viewModel.toggleFlipHorizontal(it.id) } },
+            onFlipV = { activeClip?.let { viewModel.toggleFlipVertical(it.id) } },
+            onToggleReverse = { activeClip?.let { viewModel.toggleReverseClip(it.id) } },
+            onFreezeFrame = { viewModel.createFreezeFrameAtPlayhead(playbackSnapshot.positionMs) },
+            onDuplicate = viewModel::duplicateSelected,
+            onDelete = viewModel::deleteSelected,
+            onMergeNext = viewModel::mergeSelectedClipWithNext,
+            onCopyClip = viewModel::copySelectedToClipboard,
+            onPasteClip = { viewModel.pasteClipboardAtPlayhead(playbackSnapshot.positionMs) },
+            onToggleGroup = viewModel::toggleGroupSelectedClip,
+            onApplyCameraMotion = { preset -> activeClip?.let { viewModel.applyCameraMotionPreset(it.id, preset) } },
+            onOpenAudioHub = { showAudioHubSheet = true },
+            onOpenVoiceRecorder = { showVoiceRecorderSheet = true },
+            onOpenSoundEffects = { showSoundEffectsSheet = true },
+            onExtractAudio = { activeClip?.let { viewModel.extractAudioFromVideoClip(it.id) } },
+            onApplyAudioPro = { eq, vc, duck, beat, nr ->
+                viewModel.applyAudioProEnhancement(
+                    itemId = selectedAudio?.id,
+                    clipId = if (selectedAudio == null) activeClip?.id else null,
+                    eqPreset = eq,
+                    voiceChanger = vc,
+                    duckingEnabled = duck,
+                    beatSyncEnabled = beat,
+                    noiseReduction = nr,
+                )
+            },
+            onOpenCaptions = { showSubtitlesSheet = true },
+            onOpenTransitions = { activeClip?.let { clipForTransition = it } },
+            onSelectAspectRatio = { ratio -> viewModel.updateSpecs(ratio, project.targetFps, project.targetResolution) },
+            onToggleTrackLock = viewModel::toggleTrackLock,
+            onToggleTrackHidden = viewModel::toggleTrackHidden,
+            onToggleTrackMuted = viewModel::toggleTrackMuted,
+            onToggleMagnetic = viewModel::toggleMagneticSnap,
+            onOpenAiStudio = { showAiToolsSheet = true },
+            onOpenCutoutStudio = {
+                cutoutOverlayToEdit = null
+                showCutoutSheet = true
+            },
+            onOpenCartoonStudio = { onOpenCartoonStudio(project.id) },
+            onOpenThreeDStudio = { onOpenThreeDStudio(project.id) },
+            onToggleProxy = viewModel::toggleProxyEditing,
+            onToggleHdr = viewModel::toggleHdrProcessing,
+            onToggleOpticalFlow = viewModel::toggleOpticalFlow,
+            onOpenProjectSpecs = { showSpecsSheet = true },
+            onRenameProject = { showRenameDialog = true },
+            onDuplicateProject = { viewModel.duplicateProject(onDuplicated = onOpenProject) },
+            onBackupProject = viewModel::createProjectBackupSnapshot,
+            onOpenExport = { onOpenExport(project.id) },
+        )
+    }
+
+    // Audio Editing Sheets
     if (showAudioHubSheet) {
         AudioStudioHubSheet(
-            canExtractFromVideo = resolveActiveMainClip()?.mediaType == com.example.data.model.MediaType.VIDEO.id,
+            canExtractFromVideo = resolveActiveMainClip()?.mediaType == MediaType.VIDEO.id,
             onDismiss = { showAudioHubSheet = false },
             onAddMusic = launchAudioPicker,
             onOpenVoiceRecorder = {
@@ -653,7 +947,7 @@ fun ProjectWorkspaceScreen(
         )
     }
 
-    // Phase 4 Video Editing Sheets
+    // Color, Transform & Speed Sheets
     clipToAdjust?.let { clip ->
         ColorAdjustSheet(
             clip = clip,
@@ -719,7 +1013,7 @@ fun ProjectWorkspaceScreen(
         )
     }
 
-    // 4 Essential Editing Tools Modal Sheets: Overlay Studio, Mask, Keyframes, Remove BG
+    // Upgraded Overlay, Mask, Keyframes & Remove BG Sheets
     if (showOverlayStudioSheet) {
         val overlayItems = state.trackItems.filter {
             it.trackType == TrackType.OVERLAY.id && !it.isCartoonLayer && !it.isThreeDLayer
@@ -751,6 +1045,14 @@ fun ProjectWorkspaceScreen(
             onReorderOverlay = viewModel::reorderOverlayLayer,
             onDuplicateOverlay = viewModel::duplicateTrackItemById,
             onDeleteOverlay = viewModel::deleteTrackItemById,
+            onAddVideoOverlay = launchVideoOverlayPicker,
+            onAddPhotoOverlay = launchPhotoOverlayPicker,
+            onAddPngOverlay = launchPngOverlayPicker,
+            onAddGifOverlay = launchGifOverlayPicker,
+            onSplitOverlay = { id -> viewModel.splitOverlayAtPlayhead(id, playbackSnapshot.positionMs) },
+            onOpenOverlayMaskCrop = { showMaskSheet = true },
+            onOpenOverlayKeyframe = { showKeyframeSheet = true },
+            onApplyOverlayAdvanced = viewModel::updateOverlayAdvanced,
         )
     }
 
@@ -771,6 +1073,14 @@ fun ProjectWorkspaceScreen(
                     trackItemId = selectedOverlay?.id,
                     mask = spec,
                 )
+            },
+            onOpenMaskKeyframe = { showKeyframeSheet = true },
+            onDuplicateMaskedLayer = {
+                if (selectedOverlay != null) {
+                    viewModel.duplicateTrackItemById(selectedOverlay.id)
+                } else {
+                    activeClip?.let { viewModel.duplicateClip(it.id) }
+                }
             },
         )
     }
@@ -860,10 +1170,12 @@ fun ProjectWorkspaceScreen(
                     config = cfg,
                 )
             },
+            onPickBackgroundImage = launchPhotoPicker,
+            onPickBackgroundVideo = launchVideoPicker,
         )
     }
 
-    // Phase 3 Timeline Sheets
+    // Trim, Crop, Filters & Effects Sheets
     clipToTrim?.let { clip ->
         ClipTrimSheet(
             clip = clip,
@@ -880,7 +1192,6 @@ fun ProjectWorkspaceScreen(
         )
     }
 
-    // Phase 7 Filters & Effects Sheets
     clipForFilters?.let { clip ->
         FiltersColorGradingSheet(
             clip = clip,
@@ -921,7 +1232,7 @@ fun ProjectWorkspaceScreen(
         )
     }
 
-    // Phase 8 AI Tools Studio Sheet
+    // AI Tools Studio Sheet (Firebase AI Logic)
     if (showAiToolsSheet && project != null) {
         val app = context.applicationContext as NccProApplication
         val workspaceAiViewModel: AiStudioViewModel = viewModel(
@@ -1062,7 +1373,6 @@ fun ProjectWorkspaceScreen(
         )
     }
 
-    // Phase 2 Preserved Sheets
     if (showMediaLibrarySheet) {
         MediaLibrarySheet(
             clips = state.clips,
@@ -1090,7 +1400,7 @@ fun ProjectWorkspaceScreen(
         )
     }
 
-    // Phase 1 Preserved Specs Sheet
+    // Project Specs, Aspect Ratio, Resolution & FPS Sheet
     if (showSpecsSheet && project != null) {
         val activeRatio = AspectRatioPreset.fromId(project.aspectRatio)
         val specsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1150,6 +1460,29 @@ fun ProjectWorkspaceScreen(
                                 selected = selected,
                                 borderColor = NavyBorder,
                                 selectedBorderColor = ProGold,
+                            ),
+                        )
+                    }
+                }
+                Text("Frame Rate (FPS)", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(24, 30, 60).forEach { fps ->
+                        val selected = project.targetFps == fps
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.updateSpecs(activeRatio, fps, project.targetResolution) },
+                            label = { Text("$fps FPS") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = NavyCard,
+                                labelColor = TextSecondary,
+                                selectedContainerColor = ElectricBlueContainer,
+                                selectedLabelColor = TextPrimary,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = NavyBorder,
+                                selectedBorderColor = ElectricCyan,
                             ),
                         )
                     }

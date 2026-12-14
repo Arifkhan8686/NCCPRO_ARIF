@@ -12,10 +12,13 @@ import android.os.Build
 import androidx.compose.ui.graphics.BlendMode
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * Blend modes supported for OVL overlay layers in both live Compose preview and Media3 MP4 export.
@@ -66,15 +69,20 @@ enum class OverlayBlendMode(
 
 /**
  * Interactive mask shapes applicable to both main video/photo clips and OVL overlay layers.
+ * Includes Circle/Oval, Rectangle, Split/Linear, Mirror, Heart, Star, and Custom polygon masks.
  */
 enum class MaskShape(
     val id: String,
     val label: String,
 ) {
     NONE("none", "None"),
+    CIRCLE_OVAL("circle_oval", "Circle"),
     RECTANGLE("rectangle", "Rectangle"),
-    CIRCLE_OVAL("circle_oval", "Circle / Oval"),
-    SPLIT_LINEAR("split_linear", "Split / Linear");
+    SPLIT_LINEAR("split_linear", "Split / Linear"),
+    MIRROR("mirror", "Mirror"),
+    HEART("heart", "Heart"),
+    STAR("star", "Star"),
+    CUSTOM("custom", "Custom");
 
     companion object {
         fun fromId(id: String?): MaskShape =
@@ -94,6 +102,9 @@ data class LayerMaskSpec(
     val rotationDeg: Float = 0f,
     val feather: Float = 0.10f,
     val inverted: Boolean = false,
+    val opacity: Float = 1f,
+    val trackingEnabled: Boolean = false,
+    val animated: Boolean = false,
 ) {
     val isActive: Boolean
         get() = shape != MaskShape.NONE
@@ -105,6 +116,7 @@ data class LayerMaskSpec(
         heightFraction = heightFraction.coerceIn(0.10f, 1.0f),
         rotationDeg = rotationDeg.coerceIn(-180f, 180f),
         feather = feather.coerceIn(0f, 0.60f),
+        opacity = opacity.coerceIn(0.05f, 1f),
     )
 
     fun toJsonString(): String {
@@ -119,6 +131,9 @@ data class LayerMaskSpec(
             put("rot", c.rotationDeg.toDouble())
             put("feather", c.feather.toDouble())
             put("inv", c.inverted)
+            put("op", c.opacity.toDouble())
+            put("track", c.trackingEnabled)
+            put("anim", c.animated)
         }.toString()
     }
 
@@ -138,6 +153,9 @@ data class LayerMaskSpec(
                     rotationDeg = obj.optDouble("rot", 0.0).toFloat(),
                     feather = obj.optDouble("feather", 0.10).toFloat(),
                     inverted = obj.optBoolean("inv", false),
+                    opacity = obj.optDouble("op", 1.0).toFloat(),
+                    trackingEnabled = obj.optBoolean("track", false),
+                    animated = obj.optBoolean("anim", false),
                 ).clamped()
             }.getOrDefault(NONE)
         }
@@ -145,7 +163,42 @@ data class LayerMaskSpec(
 }
 
 /**
- * Single diamond keyframe capturing Position X/Y, Scale, Rotation, and Opacity at a local offset.
+ * Easing curves for Diamond Keyframe interpolation & Custom Graph Editor.
+ */
+enum class KeyframeEasing(
+    val id: String,
+    val label: String,
+) {
+    SMOOTH("smooth", "Smooth"),
+    EASE_IN("ease_in", "Ease In"),
+    EASE_OUT("ease_out", "Ease Out"),
+    LINEAR("linear", "Linear"),
+    CUSTOM_BEZIER("custom", "Custom Graph");
+
+    fun evaluate(tRaw: Float, controlP1Y: Float = 0.25f, controlP2Y: Float = 0.85f): Float {
+        val t = tRaw.coerceIn(0f, 1f)
+        return when (this) {
+            LINEAR -> t
+            SMOOTH -> t * t * (3f - 2f * t)
+            EASE_IN -> t * t * t
+            EASE_OUT -> 1f - (1f - t).pow(3)
+            CUSTOM_BEZIER -> {
+                val u = 1f - t
+                // Cubic Bezier Y(t) with P0=0, P1=controlP1Y, P2=controlP2Y, P3=1
+                (3f * u * u * t * controlP1Y + 3f * u * t * t * controlP2Y + t * t * t).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    companion object {
+        fun fromId(id: String?): KeyframeEasing =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SMOOTH
+    }
+}
+
+/**
+ * Single diamond keyframe capturing Position X/Y, Scale, Rotation, Opacity, plus extended channels
+ * (Volume, Mask Scale, Color Intensity, Speed) and Easing curve controls.
  */
 data class TransformKeyframe(
     val timeOffsetMs: Long,
@@ -154,6 +207,13 @@ data class TransformKeyframe(
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
     val opacity: Float = 1f,
+    val volume: Float = 1f,
+    val maskScale: Float = 1f,
+    val colorIntensity: Float = 1f,
+    val speedFactor: Float = 1f,
+    val easing: KeyframeEasing = KeyframeEasing.SMOOTH,
+    val graphP1Y: Float = 0.20f,
+    val graphP2Y: Float = 0.85f,
 ) {
     fun clamped(): TransformKeyframe = copy(
         timeOffsetMs = timeOffsetMs.coerceAtLeast(0L),
@@ -162,11 +222,17 @@ data class TransformKeyframe(
         scale = scale.coerceIn(0.20f, 3.0f),
         rotationDeg = rotationDeg.coerceIn(-360f, 360f),
         opacity = opacity.coerceIn(0f, 1f),
+        volume = volume.coerceIn(0f, 2f),
+        maskScale = maskScale.coerceIn(0.2f, 2f),
+        colorIntensity = colorIntensity.coerceIn(0f, 1.5f),
+        speedFactor = speedFactor.coerceIn(0.25f, 4f),
+        graphP1Y = graphP1Y.coerceIn(0f, 1f),
+        graphP2Y = graphP2Y.coerceIn(0f, 1f),
     )
 }
 
 /**
- * Evaluated transform at a given timeline timestamp after smooth keyframe interpolation.
+ * Evaluated transform at a given timeline timestamp after easing interpolation.
  */
 data class EvaluatedTransform(
     val posX: Float,
@@ -174,10 +240,14 @@ data class EvaluatedTransform(
     val scale: Float,
     val rotationDeg: Float,
     val opacity: Float,
+    val volume: Float = 1f,
+    val maskScale: Float = 1f,
+    val colorIntensity: Float = 1f,
+    val speedFactor: Float = 1f,
 )
 
 /**
- * Timeline keyframe track supporting add/update, delete, prev/next jump, and smoothstep interpolation.
+ * Timeline keyframe track supporting add/update, delete, prev/next jump, copy/paste, and easing interpolation.
  */
 data class LayerKeyframeTrack(
     val keyframes: List<TransformKeyframe> = emptyList(),
@@ -190,6 +260,11 @@ data class LayerKeyframeTrack(
         return keyframes.any { abs(it.timeOffsetMs - timeOffsetMs) <= snapThresholdMs }
     }
 
+    fun findNear(timeOffsetMs: Long, snapThresholdMs: Long = 140L): TransformKeyframe? {
+        return keyframes.minByOrNull { abs(it.timeOffsetMs - timeOffsetMs) }
+            ?.takeIf { abs(it.timeOffsetMs - timeOffsetMs) <= snapThresholdMs }
+    }
+
     fun upsertAt(
         timeOffsetMs: Long,
         posX: Float,
@@ -197,12 +272,32 @@ data class LayerKeyframeTrack(
         scale: Float,
         rotationDeg: Float,
         opacity: Float,
+        volume: Float = 1f,
+        maskScale: Float = 1f,
+        colorIntensity: Float = 1f,
+        speedFactor: Float = 1f,
+        easing: KeyframeEasing = KeyframeEasing.SMOOTH,
+        graphP1Y: Float = 0.20f,
+        graphP2Y: Float = 0.85f,
         snapThresholdMs: Long = 100L,
     ): LayerKeyframeTrack {
         val safeTime = timeOffsetMs.coerceAtLeast(0L)
         val filtered = keyframes.filterNot { abs(it.timeOffsetMs - safeTime) <= snapThresholdMs }
-        val next = (filtered + TransformKeyframe(safeTime, posX, posY, scale, rotationDeg, opacity).clamped())
-            .sortedBy { it.timeOffsetMs }
+        val next = (filtered + TransformKeyframe(
+            timeOffsetMs = safeTime,
+            posX = posX,
+            posY = posY,
+            scale = scale,
+            rotationDeg = rotationDeg,
+            opacity = opacity,
+            volume = volume,
+            maskScale = maskScale,
+            colorIntensity = colorIntensity,
+            speedFactor = speedFactor,
+            easing = easing,
+            graphP1Y = graphP1Y,
+            graphP2Y = graphP2Y,
+        ).clamped()).sortedBy { it.timeOffsetMs }
         return LayerKeyframeTrack(next)
     }
 
@@ -245,11 +340,11 @@ data class LayerKeyframeTrack(
         val t = timeOffsetMs.coerceAtLeast(0L)
         if (t <= sorted.first().timeOffsetMs) {
             val k = sorted.first()
-            return EvaluatedTransform(k.posX, k.posY, k.scale, k.rotationDeg, k.opacity)
+            return EvaluatedTransform(k.posX, k.posY, k.scale, k.rotationDeg, k.opacity, k.volume, k.maskScale, k.colorIntensity, k.speedFactor)
         }
         if (t >= sorted.last().timeOffsetMs) {
             val k = sorted.last()
-            return EvaluatedTransform(k.posX, k.posY, k.scale, k.rotationDeg, k.opacity)
+            return EvaluatedTransform(k.posX, k.posY, k.scale, k.rotationDeg, k.opacity, k.volume, k.maskScale, k.colorIntensity, k.speedFactor)
         }
         for (i in 0 until sorted.lastIndex) {
             val a = sorted[i]
@@ -257,19 +352,22 @@ data class LayerKeyframeTrack(
             if (t in a.timeOffsetMs..b.timeOffsetMs) {
                 val span = (b.timeOffsetMs - a.timeOffsetMs).coerceAtLeast(1L).toFloat()
                 val raw = ((t - a.timeOffsetMs).toFloat() / span).coerceIn(0f, 1f)
-                // Smooth cubic Hermite ease-in-out
-                val smooth = raw * raw * (3f - 2f * raw)
+                val eased = a.easing.evaluate(raw, a.graphP1Y, a.graphP2Y)
                 return EvaluatedTransform(
-                    posX = lerp(a.posX, b.posX, smooth),
-                    posY = lerp(a.posY, b.posY, smooth),
-                    scale = lerp(a.scale, b.scale, smooth),
-                    rotationDeg = lerp(a.rotationDeg, b.rotationDeg, smooth),
-                    opacity = lerp(a.opacity, b.opacity, smooth),
+                    posX = lerp(a.posX, b.posX, eased),
+                    posY = lerp(a.posY, b.posY, eased),
+                    scale = lerp(a.scale, b.scale, eased),
+                    rotationDeg = lerp(a.rotationDeg, b.rotationDeg, eased),
+                    opacity = lerp(a.opacity, b.opacity, eased),
+                    volume = lerp(a.volume, b.volume, eased),
+                    maskScale = lerp(a.maskScale, b.maskScale, eased),
+                    colorIntensity = lerp(a.colorIntensity, b.colorIntensity, eased),
+                    speedFactor = lerp(a.speedFactor, b.speedFactor, eased),
                 )
             }
         }
         val last = sorted.last()
-        return EvaluatedTransform(last.posX, last.posY, last.scale, last.rotationDeg, last.opacity)
+        return EvaluatedTransform(last.posX, last.posY, last.scale, last.rotationDeg, last.opacity, last.volume, last.maskScale, last.colorIntensity, last.speedFactor)
     }
 
     fun toJsonString(): String {
@@ -284,6 +382,13 @@ data class LayerKeyframeTrack(
                     put("s", kf.scale.toDouble())
                     put("r", kf.rotationDeg.toDouble())
                     put("o", kf.opacity.toDouble())
+                    put("vol", kf.volume.toDouble())
+                    put("ms", kf.maskScale.toDouble())
+                    put("ci", kf.colorIntensity.toDouble())
+                    put("spd", kf.speedFactor.toDouble())
+                    put("ease", kf.easing.id)
+                    put("p1y", kf.graphP1Y.toDouble())
+                    put("p2y", kf.graphP2Y.toDouble())
                 }
             )
         }
@@ -310,6 +415,13 @@ data class LayerKeyframeTrack(
                             scale = obj.optDouble("s", 1.0).toFloat(),
                             rotationDeg = obj.optDouble("r", 0.0).toFloat(),
                             opacity = obj.optDouble("o", 1.0).toFloat(),
+                            volume = obj.optDouble("vol", 1.0).toFloat(),
+                            maskScale = obj.optDouble("ms", 1.0).toFloat(),
+                            colorIntensity = obj.optDouble("ci", 1.0).toFloat(),
+                            speedFactor = obj.optDouble("spd", 1.0).toFloat(),
+                            easing = KeyframeEasing.fromId(obj.optString("ease", "smooth")),
+                            graphP1Y = obj.optDouble("p1y", 0.20).toFloat(),
+                            graphP2Y = obj.optDouble("p2y", 0.85).toFloat(),
                         ).clamped()
                     )
                 }
@@ -320,7 +432,45 @@ data class LayerKeyframeTrack(
 }
 
 /**
- * Serializable Remove BG (on-device background removal) settings for a clip or overlay layer.
+ * Background removal modes: Auto AI Removal, Manual Eraser / Customized Cutout,
+ * Green Screen, and Chroma Key color picker.
+ */
+enum class RemoveBgMode(
+    val id: String,
+    val label: String,
+) {
+    AUTO_AI("auto_ai", "Auto AI Remove"),
+    MANUAL_ERASER("manual_eraser", "Manual Eraser"),
+    GREEN_SCREEN("green_screen", "Green Screen"),
+    CHROMA_KEY("chroma_key", "Chroma Key");
+
+    companion object {
+        fun fromId(id: String?): RemoveBgMode =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO_AI
+    }
+}
+
+/**
+ * Background replacement modes after removing the original backdrop.
+ */
+enum class RemoveBgReplaceMode(
+    val id: String,
+    val label: String,
+) {
+    TRANSPARENT("transparent", "Transparent"),
+    BLUR("blur", "BG Blur"),
+    SOLID_COLOR("solid_color", "Color / Studio"),
+    IMAGE_REPLACE("image", "BG Image"),
+    VIDEO_REPLACE("video", "BG Video");
+
+    companion object {
+        fun fromId(id: String?): RemoveBgReplaceMode =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: TRANSPARENT
+    }
+}
+
+/**
+ * Serializable Remove BG settings for a clip or overlay layer.
  */
 data class RemoveBgConfig(
     val enabled: Boolean = false,
@@ -329,10 +479,22 @@ data class RemoveBgConfig(
     val previewOriginal: Boolean = false,
     val processedUri: String = "",
     val usedMlKit: Boolean = false,
+    val mode: RemoveBgMode = RemoveBgMode.AUTO_AI,
+    val chromaKeyHex: Long = 0xFF00B140L,
+    val edgeDetection: Float = 0.55f,
+    val hairRefinement: Float = 0.45f,
+    val replaceMode: RemoveBgReplaceMode = RemoveBgReplaceMode.TRANSPARENT,
+    val backgroundBlurRadius: Float = 0f,
+    val backgroundColorHex: Long = 0xFF0A0C12L,
+    val backgroundMediaUri: String = "",
+    val subjectSelectionMode: String = "Auto Subject",
 ) {
     fun clamped(): RemoveBgConfig = copy(
         threshold = threshold.coerceIn(0.15f, 0.90f),
         edgeFeather = edgeFeather.coerceIn(0f, 1.0f),
+        edgeDetection = edgeDetection.coerceIn(0f, 1.0f),
+        hairRefinement = hairRefinement.coerceIn(0f, 1.0f),
+        backgroundBlurRadius = backgroundBlurRadius.coerceIn(0f, 25f),
     )
 
     fun toJsonString(): String {
@@ -345,6 +507,15 @@ data class RemoveBgConfig(
             put("previewOrig", c.previewOriginal)
             put("uri", c.processedUri)
             put("mlkit", c.usedMlKit)
+            put("mode", c.mode.id)
+            put("chroma", c.chromaKeyHex)
+            put("edgeDet", c.edgeDetection.toDouble())
+            put("hairRef", c.hairRefinement.toDouble())
+            put("repMode", c.replaceMode.id)
+            put("bgBlur", c.backgroundBlurRadius.toDouble())
+            put("bgCol", c.backgroundColorHex)
+            put("bgUri", c.backgroundMediaUri)
+            put("subj", c.subjectSelectionMode)
         }.toString()
     }
 
@@ -362,6 +533,15 @@ data class RemoveBgConfig(
                     previewOriginal = obj.optBoolean("previewOrig", false),
                     processedUri = obj.optString("uri", ""),
                     usedMlKit = obj.optBoolean("mlkit", false),
+                    mode = RemoveBgMode.fromId(obj.optString("mode", "auto_ai")),
+                    chromaKeyHex = obj.optLong("chroma", 0xFF00B140L),
+                    edgeDetection = obj.optDouble("edgeDet", 0.55).toFloat(),
+                    hairRefinement = obj.optDouble("hairRef", 0.45).toFloat(),
+                    replaceMode = RemoveBgReplaceMode.fromId(obj.optString("repMode", "transparent")),
+                    backgroundBlurRadius = obj.optDouble("bgBlur", 0.0).toFloat(),
+                    backgroundColorHex = obj.optLong("bgCol", 0xFF0A0C12L),
+                    backgroundMediaUri = obj.optString("bgUri", ""),
+                    subjectSelectionMode = obj.optString("subj", "Auto Subject"),
                 ).clamped()
             }.getOrDefault(OFF)
         }
@@ -370,7 +550,8 @@ data class RemoveBgConfig(
 
 /**
  * Shared Canvas mask rendering engine used by both live preview and Media3 export.
- * Supports Rectangle, Circle / Oval, Split / Linear, Center X/Y, Size, Rotation, Feather, and Invert.
+ * Supports Circle/Oval, Rectangle, Split/Linear, Mirror, Heart, Star, and Custom polygon masks,
+ * with Center X/Y, Size, Rotation, Feather, Opacity, and Invert.
  */
 object LayerMaskRenderer {
 
@@ -396,6 +577,42 @@ object LayerMaskRenderer {
                 val diag = max(width, height) * 2.2f
                 path.addRect(cx - diag, cy - diag, cx + diag, cy, Path.Direction.CW)
             }
+            MaskShape.MIRROR -> {
+                val band = rh.coerceAtLeast(height * 0.08f)
+                val diag = max(width, height) * 2.2f
+                path.addRect(cx - diag, cy - band, cx + diag, cy + band, Path.Direction.CW)
+            }
+            MaskShape.HEART -> {
+                val topCurve = cy - rh * 0.35f
+                path.moveTo(cx, cy + rh * 0.92f)
+                path.cubicTo(cx - rw * 1.15f, cy + rh * 0.20f, cx - rw * 0.95f, cy - rh * 0.95f, cx, topCurve)
+                path.cubicTo(cx + rw * 0.95f, cy - rh * 0.95f, cx + rw * 1.15f, cy + rh * 0.20f, cx, cy + rh * 0.92f)
+                path.close()
+            }
+            MaskShape.STAR -> {
+                val points = 5
+                val innerRatio = 0.44f
+                for (i in 0 until points * 2) {
+                    val angle = -PI / 2.0 + i * PI / points
+                    val rx = if (i % 2 == 0) rw else rw * innerRatio
+                    val ry = if (i % 2 == 0) rh else rh * innerRatio
+                    val px = cx + (cos(angle) * rx).toFloat()
+                    val py = cy + (sin(angle) * ry).toFloat()
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+            }
+            MaskShape.CUSTOM -> {
+                // Six-sided diamond/hexagon custom polygon frame
+                val sides = 6
+                for (i in 0 until sides) {
+                    val angle = -PI / 2.0 + i * (2.0 * PI / sides)
+                    val px = cx + (cos(angle) * rw).toFloat()
+                    val py = cy + (sin(angle) * rh).toFloat()
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+            }
         }
         if (abs(mask.rotationDeg) > 0.1f) {
             val matrix = android.graphics.Matrix()
@@ -420,6 +637,7 @@ object LayerMaskRenderer {
         val featherPx = (min(width, height) * 0.14f * mask.feather.coerceIn(0f, 0.60f))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
+            alpha = (mask.opacity.coerceIn(0.05f, 1f) * 255f).toInt()
             style = Paint.Style.FILL
             xfermode = PorterDuffXfermode(
                 if (mask.inverted) PorterDuff.Mode.DST_OUT else PorterDuff.Mode.DST_IN
@@ -446,11 +664,16 @@ object LayerMaskRenderer {
         val saveCount = canvas.saveLayer(0f, 0f, width, height, null)
         val path = buildMaskPath(width, height, mask)
         val featherPx = (min(width, height) * 0.14f * mask.feather.coerceIn(0f, 0.60f))
+        val effectiveMatte = Color.argb(
+            (Color.alpha(matteColor) * mask.opacity.coerceIn(0.05f, 1f)).toInt(),
+            Color.red(matteColor),
+            Color.green(matteColor),
+            Color.blue(matteColor),
+        )
 
         if (mask.inverted) {
-            // Invert: keep outside, hide inside the mask shape
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = matteColor
+                color = effectiveMatte
                 style = Paint.Style.FILL
                 if (featherPx >= 1.5f) {
                     maskFilter = BlurMaskFilter(featherPx, BlurMaskFilter.Blur.NORMAL)
@@ -458,8 +681,7 @@ object LayerMaskRenderer {
             }
             canvas.drawPath(path, fillPaint)
         } else {
-            // Normal: fill matte over full frame, then punch out the visible feathered mask hole
-            canvas.drawColor(matteColor)
+            canvas.drawColor(effectiveMatte)
             val punchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.FILL

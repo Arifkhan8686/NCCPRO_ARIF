@@ -1,0 +1,168 @@
+package com.example.data.model
+
+/**
+ * Exact primary CapCut-style bottom toolbar order for NCC PRO Video Editor:
+ * Trim -> Split -> Speed -> Volume -> Fade -> Filters -> Effects -> Beauty ->
+ * Overlay -> Remove BG -> Keyframe -> Mask -> Text -> Sticker -> More
+ */
+enum class CapCutPrimaryTool(
+    val id: String,
+    val label: String,
+) {
+    TRIM("trim", "Trim"),
+    SPLIT("split", "Split"),
+    SPEED("speed", "Speed"),
+    VOLUME("volume", "Volume"),
+    FADE("fade", "Fade"),
+    FILTERS("filters", "Filters"),
+    EFFECTS("effects", "Effects"),
+    BEAUTY("beauty", "Beauty"),
+    OVERLAY("overlay", "Overlay"),
+    REMOVE_BG("remove_bg", "Remove BG"),
+    KEYFRAME("keyframe", "Keyframe"),
+    MASK("mask", "Mask"),
+    TEXT("text", "Text"),
+    STICKER("sticker", "Sticker"),
+    MORE("more", "More");
+}
+
+/**
+ * Six multi-track timeline lanes displayed in the dark CapCut-style editor:
+ * V1, Overlay, Text, Sticker, Audio, Effects.
+ */
+enum class EditorTrackLane(
+    val id: String,
+    val shortCode: String,
+    val label: String,
+) {
+    VIDEO("v1", "V1", "Video Track"),
+    OVERLAY("overlay", "OVL", "Overlay Track"),
+    TEXT("text", "TXT", "Text Track"),
+    STICKER("sticker", "STK", "Sticker Track"),
+    AUDIO("audio", "AUD", "Audio Track"),
+    EFFECTS("effects", "FX", "Effects Track");
+}
+
+/**
+ * Per-track Lock / Hide / Mute controls for the Multi-Track Timeline.
+ */
+data class TrackLaneControlState(
+    val lane: EditorTrackLane,
+    val isLocked: Boolean = false,
+    val isHidden: Boolean = false,
+    val isMuted: Boolean = false,
+    val displayOrder: Int = lane.ordinal,
+)
+
+/**
+ * Beauty & Portrait Retouching configuration compiled into real VideoAdjustments
+ * for live preview and Media3 export.
+ */
+data class BeautyRetouchConfig(
+    val skinSmooth: Float = 0f,         // 0f..1f
+    val brighten: Float = 0f,           // 0f..1f
+    val warmGlow: Float = 0f,           // 0f..1f
+    val faceContrast: Float = 0f,       // 0f..1f
+    val eyeClarity: Float = 0f,         // 0f..1f
+    val portraitHighlight: Float = 0f,  // 0f..1f
+) {
+    fun applyTo(base: VideoAdjustments): VideoAdjustments {
+        return base.copy(
+            brightness = (base.brightness + brighten * 0.24f + warmGlow * 0.06f).coerceIn(-1f, 1f),
+            contrast = (base.contrast + faceContrast * 0.22f - skinSmooth * 0.08f).coerceIn(-1f, 1f),
+            saturation = (base.saturation + warmGlow * 0.16f).coerceIn(-1f, 1f),
+            temperature = (base.temperature + warmGlow * 0.22f).coerceIn(-1f, 1f),
+            highlights = (base.highlights + portraitHighlight * 0.30f).coerceIn(-1f, 1f),
+            shadows = (base.shadows + brighten * 0.22f).coerceIn(-1f, 1f),
+            sharpness = (base.sharpness + eyeClarity * 0.45f - skinSmooth * 0.12f).coerceIn(0f, 1f),
+            blurRadius = (base.blurRadius + skinSmooth * 1.8f).coerceIn(0f, 25f),
+        )
+    }
+
+    companion object {
+        val NATURAL_PRESET = BeautyRetouchConfig(
+            skinSmooth = 0.35f,
+            brighten = 0.22f,
+            warmGlow = 0.18f,
+            faceContrast = 0.12f,
+            eyeClarity = 0.30f,
+            portraitHighlight = 0.20f,
+        )
+        val STUDIO_GLOW_PRESET = BeautyRetouchConfig(
+            skinSmooth = 0.55f,
+            brighten = 0.38f,
+            warmGlow = 0.35f,
+            faceContrast = 0.18f,
+            eyeClarity = 0.42f,
+            portraitHighlight = 0.36f,
+        )
+        val CRISP_PORTRAIT_PRESET = BeautyRetouchConfig(
+            skinSmooth = 0.20f,
+            brighten = 0.15f,
+            warmGlow = 0.10f,
+            faceContrast = 0.28f,
+            eyeClarity = 0.65f,
+            portraitHighlight = 0.25f,
+        )
+    }
+}
+
+/**
+ * Camera & Transform motion presets applied via real Diamond Keyframes + Transform settings.
+ */
+enum class CameraMotionPreset(
+    val id: String,
+    val label: String,
+    val description: String,
+) {
+    ZOOM_IN("zoom_in", "Zoom In", "Smooth cinematic push-in (1.0x -> 1.25x)"),
+    ZOOM_OUT("zoom_out", "Zoom Out", "Reveal pullback (1.28x -> 1.0x)"),
+    PAN_LEFT("pan_left", "Pan Left", "Steady horizontal camera pan left"),
+    PAN_RIGHT("pan_right", "Pan Right", "Steady horizontal camera pan right"),
+    CAMERA_SHAKE("camera_shake", "Camera Shake", "Dynamic handheld kinetic impact"),
+    STABILIZE("stabilize", "Stabilization", "1.08x micro-crop + smooth anchor lock"),
+    AUTO_REFRAME("auto_reframe", "Auto Reframe", "Center-weighted subject framing"),
+    PERSPECTIVE("perspective", "Perspective", "Subtle dynamic Dutch tilt & zoom");
+}
+
+/**
+ * Audio Pro enhancement & voice processing presets.
+ */
+enum class AudioVoiceChangerPreset(
+    val id: String,
+    val label: String,
+) {
+    ORIGINAL("original", "Original"),
+    DEEP_CINEMA("deep", "Deep Cinema"),
+    STUDIO_BROADCAST("broadcast", "Broadcast"),
+    BRIGHT_CHIPMUNK("bright", "High Pitch"),
+    ROBOT_SYNTH("robot", "Cyber Synth"),
+    ECHO_HALL("echo", "Echo Hall");
+}
+
+enum class AudioEqPreset(
+    val id: String,
+    val label: String,
+) {
+    FLAT("flat", "Balanced"),
+    VOCAL_BOOST("vocal", "Vocal Boost"),
+    BASS_PUNCH("bass", "Bass Punch"),
+    PODCAST_CLEAR("podcast", "Podcast Clarity"),
+    CINEMA_WIDE("cinema", "Cinema Wide");
+}
+
+/**
+ * Categories inside the CapCut "More" Pro Studio Tools Hub.
+ */
+enum class CapCutMoreCategory(
+    val id: String,
+    val label: String,
+) {
+    MEDIA_IMPORT("media", "Media"),
+    CLIP_CAMERA("clip", "Clip & Cam"),
+    AUDIO_PRO("audio", "Audio"),
+    TRANSITIONS("transitions", "Transitions"),
+    TIMELINE_RATIO("timeline", "Timeline"),
+    AI_PRO("ai_pro", "AI & Pro"),
+    PROJECT_EXPORT("project", "Project");
+}

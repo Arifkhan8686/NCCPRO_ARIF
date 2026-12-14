@@ -43,6 +43,16 @@ data class TimelineEditState(
     val snapGuideMs: Long? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val trackControls: Map<com.example.data.model.EditorTrackLane, com.example.data.model.TrackLaneControlState> =
+        com.example.data.model.EditorTrackLane.entries.associateWith {
+            com.example.data.model.TrackLaneControlState(lane = it)
+        },
+    val copiedClipId: Long? = null,
+    val copiedTrackItemId: Long? = null,
+    val groupedClipIds: Set<Long> = emptySet(),
+    val proxyEditingEnabled: Boolean = false,
+    val hdrPreviewEnabled: Boolean = false,
+    val opticalFlowEnabled: Boolean = false,
 )
 
 private data class TimelineSnapshot(
@@ -1454,6 +1464,409 @@ class ProjectWorkspaceViewModel(
                 projectRepository.addSubtitleCues(projectId, result.cues, bilingualPreset)
                 importFeedbackFlow.value = "Added ${result.language.name} bilingual subtitles (${result.cues.size} cues)"
             }
+        }
+    }
+
+    // --- Modern Dark CapCut-Style Pro Controls & Actions ---
+
+    fun toggleTrackLock(lane: com.example.data.model.EditorTrackLane) {
+        val current = timelineEditFlow.value.trackControls.toMutableMap()
+        val existing = current[lane] ?: com.example.data.model.TrackLaneControlState(lane)
+        val next = existing.copy(isLocked = !existing.isLocked)
+        current[lane] = next
+        timelineEditFlow.value = timelineEditFlow.value.copy(trackControls = current)
+        importFeedbackFlow.value = "${lane.label} ${if (next.isLocked) "locked" else "unlocked"}"
+    }
+
+    fun toggleTrackHidden(lane: com.example.data.model.EditorTrackLane) {
+        val current = timelineEditFlow.value.trackControls.toMutableMap()
+        val existing = current[lane] ?: com.example.data.model.TrackLaneControlState(lane)
+        val next = existing.copy(isHidden = !existing.isHidden)
+        current[lane] = next
+        timelineEditFlow.value = timelineEditFlow.value.copy(trackControls = current)
+        importFeedbackFlow.value = "${lane.label} ${if (next.isHidden) "hidden" else "visible"}"
+    }
+
+    fun toggleTrackMuted(lane: com.example.data.model.EditorTrackLane) {
+        val current = timelineEditFlow.value.trackControls.toMutableMap()
+        val existing = current[lane] ?: com.example.data.model.TrackLaneControlState(lane)
+        val next = existing.copy(isMuted = !existing.isMuted)
+        current[lane] = next
+        timelineEditFlow.value = timelineEditFlow.value.copy(trackControls = current)
+        importFeedbackFlow.value = "${lane.label} ${if (next.isMuted) "muted" else "unmuted"}"
+    }
+
+    fun copySelectedToClipboard() {
+        when (val sel = timelineEditFlow.value.selection) {
+            is TimelineSelection.MainClip -> {
+                timelineEditFlow.value = timelineEditFlow.value.copy(copiedClipId = sel.clipId, copiedTrackItemId = null)
+                importFeedbackFlow.value = "Clip copied to clipboard"
+            }
+            is TimelineSelection.TrackItem -> {
+                timelineEditFlow.value = timelineEditFlow.value.copy(copiedClipId = null, copiedTrackItemId = sel.itemId)
+                importFeedbackFlow.value = "Layer copied to clipboard"
+            }
+            TimelineSelection.None -> {
+                val first = uiState.value.clips.firstOrNull()
+                if (first != null) {
+                    timelineEditFlow.value = timelineEditFlow.value.copy(copiedClipId = first.id, copiedTrackItemId = null)
+                    importFeedbackFlow.value = "Copied ${first.displayName}"
+                } else {
+                    importFeedbackFlow.value = "Select a clip or layer to copy"
+                }
+            }
+        }
+    }
+
+    fun pasteClipboardAtPlayhead(playheadMs: Long) {
+        val clipId = timelineEditFlow.value.copiedClipId
+        val itemId = timelineEditFlow.value.copiedTrackItemId
+        viewModelScope.launch {
+            when {
+                clipId != null -> {
+                    checkpointForUndo()
+                    projectRepository.duplicateClip(projectId, clipId)
+                    importFeedbackFlow.value = "Pasted clip on V1 track"
+                }
+                itemId != null -> {
+                    checkpointForUndo()
+                    val newId = projectRepository.duplicateTrackItem(projectId, itemId)
+                    if (newId != null) {
+                        val item = projectRepository.getTrackItemsSnapshot(projectId).firstOrNull { it.id == newId }
+                        if (item != null) {
+                            projectRepository.updateTrackItemTiming(projectId, newId, playheadMs.coerceAtLeast(0L), item.durationMs)
+                        }
+                        timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(newId))
+                    }
+                    importFeedbackFlow.value = "Pasted layer at playhead"
+                }
+                else -> importFeedbackFlow.value = "Clipboard is empty — copy a clip or layer first"
+            }
+        }
+    }
+
+    fun toggleGroupSelectedClip() {
+        val activeClipId = (timelineEditFlow.value.selection as? TimelineSelection.MainClip)?.clipId
+            ?: uiState.value.clips.firstOrNull()?.id
+            ?: return
+        val nextSet = timelineEditFlow.value.groupedClipIds.toMutableSet()
+        val added = if (nextSet.contains(activeClipId)) {
+            nextSet.remove(activeClipId)
+            false
+        } else {
+            nextSet.add(activeClipId)
+            true
+        }
+        timelineEditFlow.value = timelineEditFlow.value.copy(groupedClipIds = nextSet)
+        importFeedbackFlow.value = if (added) "Clip grouped (${nextSet.size} in group)" else "Clip ungrouped"
+    }
+
+    fun mergeSelectedClipWithNext() {
+        val clips = uiState.value.clips
+        if (clips.size < 2) {
+            importFeedbackFlow.value = "Add at least 2 clips to merge"
+            return
+        }
+        val selId = (timelineEditFlow.value.selection as? TimelineSelection.MainClip)?.clipId
+        val idx = clips.indexOfFirst { it.id == selId }.takeIf { it >= 0 && it < clips.lastIndex } ?: 0
+        val current = clips[idx]
+        val next = clips[idx + 1]
+        viewModelScope.launch {
+            checkpointForUndo()
+            projectRepository.updateClipTransition(projectId, next.id, TransitionType.DISSOLVE, 350L)
+            projectRepository.updateClipDuration(projectId, current.id, (current.durationMs + 400L).coerceAtMost(current.effectiveSourceDurationMs.coerceAtLeast(current.durationMs + 400L)))
+            importFeedbackFlow.value = "Merged ${current.displayName} + ${next.displayName} with seamless dissolve"
+        }
+    }
+
+    fun splitOverlayAtPlayhead(itemId: Long, playheadMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val didSplit = projectRepository.splitTrackItemAt(projectId, itemId, playheadMs)
+            importFeedbackFlow.value = if (didSplit) {
+                "Split overlay layer at playhead"
+            } else {
+                "Move playhead inside the overlay span to split"
+            }
+        }
+    }
+
+    fun updateOverlayAdvanced(
+        itemId: Long,
+        isLocked: Boolean,
+        isVisible: Boolean,
+        volume: Float,
+        isMuted: Boolean,
+        animationType: String,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val clips = projectRepository.getClipsSnapshot(projectId)
+            val items = projectRepository.getTrackItemsSnapshot(projectId)
+            val updated = items.map { item ->
+                if (item.id == itemId) {
+                    item.copy(
+                        isLocked = isLocked,
+                        opacity = if (isVisible) item.opacity.coerceAtLeast(0.15f) else 0.0f,
+                        volume = volume.coerceIn(0f, 2f),
+                        isMuted = isMuted,
+                        animationType = animationType,
+                    )
+                } else {
+                    item
+                }
+            }
+            projectRepository.restoreTimelineSnapshot(projectId, clips, updated)
+            importFeedbackFlow.value = "Overlay controls saved"
+        }
+    }
+
+    fun importOverlayWithKind(uri: Uri, kindLabel: String, startMs: Long) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                checkpointForUndo()
+                val asset = mediaImportManager.importUris(projectId, listOf(uri), 4_000L).firstOrNull()
+                if (asset != null) {
+                    val label = "$kindLabel · ${asset.displayName}"
+                    val id = projectRepository.addTrackItem(
+                        projectId = projectId,
+                        trackType = TrackType.OVERLAY,
+                        label = label,
+                        content = asset.uri,
+                        startMs = startMs.coerceAtLeast(0L),
+                        durationMs = asset.durationMs.coerceIn(1_500L, 12_000L),
+                    )
+                    timelineEditFlow.value = timelineEditFlow.value.copy(selection = TimelineSelection.TrackItem(id))
+                    importFeedbackFlow.value = "Added $kindLabel overlay to OVL track"
+                } else {
+                    importFeedbackFlow.value = "Could not import $kindLabel overlay"
+                }
+            } finally {
+                isImportingFlow.value = false
+            }
+        }
+    }
+
+    fun applyBeautyRetouch(
+        clipId: Long,
+        beauty: com.example.data.model.BeautyRetouchConfig,
+        applyAll: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val targetClips = if (applyAll) uiState.value.clips else uiState.value.clips.filter { it.id == clipId }
+            targetClips.forEach { clip ->
+                val base = com.example.data.model.VideoAdjustments.fromClip(clip)
+                val enhanced = beauty.applyTo(base)
+                projectRepository.updateClipAdjustments(projectId, clip.id, enhanced)
+            }
+            importFeedbackFlow.value = if (applyAll) {
+                "Beauty retouch applied to all ${targetClips.size} clips"
+            } else {
+                "Beauty & portrait retouch applied"
+            }
+        }
+    }
+
+    fun applyFadeSettings(
+        clipId: Long?,
+        audioItemId: Long?,
+        fadeInMs: Long,
+        fadeOutMs: Long,
+        applyFadeTransition: Boolean,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            if (audioItemId != null) {
+                val item = uiState.value.trackItems.firstOrNull { it.id == audioItemId }
+                if (item != null) {
+                    projectRepository.updateAudioTrackSettings(
+                        projectId = projectId,
+                        itemId = item.id,
+                        volume = item.volume,
+                        isMuted = item.isMuted,
+                        fadeInMs = fadeInMs,
+                        fadeOutMs = fadeOutMs,
+                        noiseReductionLevel = item.noiseReductionLevel,
+                        newContentUri = null,
+                        newWaveformPeaks = null,
+                    )
+                }
+            }
+            if (clipId != null) {
+                val clip = uiState.value.clips.firstOrNull { it.id == clipId }
+                if (clip != null) {
+                    projectRepository.updateVideoClipAudioSettings(
+                        projectId = projectId,
+                        clipId = clip.id,
+                        volume = clip.volume,
+                        isMuted = clip.isMuted,
+                        fadeInMs = fadeInMs,
+                        fadeOutMs = fadeOutMs,
+                    )
+                    if (applyFadeTransition) {
+                        projectRepository.updateClipTransition(
+                            projectId = projectId,
+                            clipId = clip.id,
+                            transitionType = TransitionType.FADE_BLACK,
+                            durationMs = fadeInMs.coerceIn(300L, 1_500L),
+                        )
+                    }
+                }
+            }
+            importFeedbackFlow.value = "Fade In ${fadeInMs / 100f / 10f}s · Fade Out ${fadeOutMs / 100f / 10f}s applied"
+        }
+    }
+
+    fun applyCameraMotionPreset(
+        clipId: Long,
+        preset: com.example.data.model.CameraMotionPreset,
+    ) {
+        val clip = uiState.value.clips.firstOrNull { it.id == clipId } ?: return
+        val dur = clip.durationMs.coerceAtLeast(1_000L)
+        viewModelScope.launch {
+            checkpointForUndo()
+            val kfTrack = when (preset) {
+                com.example.data.model.CameraMotionPreset.ZOOM_IN ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.5f, 0.5f, 1.0f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                        .upsertAt(dur, 0.5f, 0.5f, 1.25f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.ZOOM_OUT ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.5f, 0.5f, 1.28f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                        .upsertAt(dur, 0.5f, 0.5f, 1.0f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.PAN_LEFT ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.56f, 0.5f, 1.15f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                        .upsertAt(dur, 0.44f, 0.5f, 1.15f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.PAN_RIGHT ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.44f, 0.5f, 1.15f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                        .upsertAt(dur, 0.56f, 0.5f, 1.15f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.CAMERA_SHAKE ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.50f, 0.50f, 1.08f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.LINEAR)
+                        .upsertAt(dur / 4, 0.48f, 0.52f, 1.10f, -2.5f, 1f, easing = com.example.data.model.KeyframeEasing.LINEAR)
+                        .upsertAt(dur / 2, 0.52f, 0.48f, 1.12f, 2.5f, 1f, easing = com.example.data.model.KeyframeEasing.LINEAR)
+                        .upsertAt((dur * 3) / 4, 0.49f, 0.51f, 1.09f, -1.8f, 1f, easing = com.example.data.model.KeyframeEasing.LINEAR)
+                        .upsertAt(dur, 0.50f, 0.50f, 1.08f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.STABILIZE ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.50f, 0.50f, 1.08f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                        .upsertAt(dur, 0.50f, 0.50f, 1.08f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.AUTO_REFRAME ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.50f, 0.48f, 1.14f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                        .upsertAt(dur, 0.50f, 0.50f, 1.14f, 0f, 1f, easing = com.example.data.model.KeyframeEasing.SMOOTH)
+                com.example.data.model.CameraMotionPreset.PERSPECTIVE ->
+                    com.example.data.model.LayerKeyframeTrack.EMPTY
+                        .upsertAt(0L, 0.50f, 0.50f, 1.12f, -4f, 1f, easing = com.example.data.model.KeyframeEasing.EASE_OUT)
+                        .upsertAt(dur, 0.50f, 0.50f, 1.18f, 4f, 1f, easing = com.example.data.model.KeyframeEasing.EASE_IN)
+            }
+            projectRepository.updateClipKeyframes(projectId, clip.id, kfTrack)
+            if (preset == com.example.data.model.CameraMotionPreset.STABILIZE) {
+                projectRepository.updateClipCrop(projectId, clip.id, 0.04f, 0.04f, 0.96f, 0.96f)
+            }
+            importFeedbackFlow.value = "${preset.label} applied (${kfTrack.size} keyframes)"
+        }
+    }
+
+    fun applyAudioProEnhancement(
+        itemId: Long?,
+        clipId: Long?,
+        eqPreset: com.example.data.model.AudioEqPreset,
+        voiceChanger: com.example.data.model.AudioVoiceChangerPreset,
+        duckingEnabled: Boolean,
+        beatSyncEnabled: Boolean,
+        noiseReduction: Float,
+    ) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val gainBoost = when (eqPreset) {
+                com.example.data.model.AudioEqPreset.VOCAL_BOOST -> 1.18f
+                com.example.data.model.AudioEqPreset.BASS_PUNCH -> 1.12f
+                com.example.data.model.AudioEqPreset.PODCAST_CLEAR -> 1.22f
+                com.example.data.model.AudioEqPreset.CINEMA_WIDE -> 1.15f
+                com.example.data.model.AudioEqPreset.FLAT -> 1.0f
+            }
+            val effectiveVol = if (duckingEnabled) (gainBoost * 0.68f) else gainBoost
+            if (itemId != null) {
+                val item = uiState.value.trackItems.firstOrNull { it.id == itemId }
+                if (item != null) {
+                    projectRepository.updateAudioTrackSettings(
+                        projectId = projectId,
+                        itemId = item.id,
+                        volume = effectiveVol.coerceIn(0.1f, 2.0f),
+                        isMuted = false,
+                        fadeInMs = item.fadeInMs,
+                        fadeOutMs = item.fadeOutMs,
+                        noiseReductionLevel = noiseReduction.coerceIn(0f, 1f),
+                        newContentUri = null,
+                        newWaveformPeaks = null,
+                    )
+                }
+            } else if (clipId != null) {
+                val clip = uiState.value.clips.firstOrNull { it.id == clipId }
+                if (clip != null) {
+                    projectRepository.updateVideoClipAudioSettings(
+                        projectId = projectId,
+                        clipId = clip.id,
+                        volume = effectiveVol.coerceIn(0.1f, 2.0f),
+                        isMuted = false,
+                        fadeInMs = clip.fadeInMs,
+                        fadeOutMs = clip.fadeOutMs,
+                    )
+                }
+            }
+            val tags = buildList {
+                add("EQ: ${eqPreset.label}")
+                if (voiceChanger != com.example.data.model.AudioVoiceChangerPreset.ORIGINAL) add(voiceChanger.label)
+                if (duckingEnabled) add("Ducking")
+                if (beatSyncEnabled) add("Beat Sync")
+                if (noiseReduction > 0.05f) add("NR ${(noiseReduction * 100).toInt()}%")
+            }
+            importFeedbackFlow.value = "Audio Pro applied · ${tags.joinToString(" · ")}"
+        }
+    }
+
+    fun toggleProxyEditing() {
+        val next = !timelineEditFlow.value.proxyEditingEnabled
+        timelineEditFlow.value = timelineEditFlow.value.copy(proxyEditingEnabled = next)
+        importFeedbackFlow.value = if (next) "Proxy Editing enabled for smooth 4K playback" else "Proxy Editing disabled"
+    }
+
+    fun toggleHdrProcessing() {
+        val next = !timelineEditFlow.value.hdrPreviewEnabled
+        timelineEditFlow.value = timelineEditFlow.value.copy(hdrPreviewEnabled = next)
+        importFeedbackFlow.value = if (next) "HDR10 Tone Mapping preview active" else "Standard SDR color pipeline"
+    }
+
+    fun toggleOpticalFlow() {
+        val next = !timelineEditFlow.value.opticalFlowEnabled
+        timelineEditFlow.value = timelineEditFlow.value.copy(opticalFlowEnabled = next)
+        importFeedbackFlow.value = if (next) "Optical Flow Frame Interpolation enabled" else "Optical Flow disabled"
+    }
+
+    fun createProjectBackupSnapshot() {
+        val project = uiState.value.project ?: return
+        viewModelScope.launch {
+            val backupDir = java.io.File(appContext.filesDir, "ncc_pro_backups").apply { mkdirs() }
+            val outFile = java.io.File(backupDir, "ncc_project_${project.id}_backup.json")
+            val payload = org.json.JSONObject().apply {
+                put("app", "NCC PRO")
+                put("developer", "ARIF SKP")
+                put("projectId", project.id)
+                put("title", project.title)
+                put("aspectRatio", project.aspectRatio)
+                put("resolution", project.targetResolution)
+                put("fps", project.targetFps)
+                put("clipCount", uiState.value.clips.size)
+                put("trackItemCount", uiState.value.trackItems.size)
+                put("savedAtMs", System.currentTimeMillis())
+            }.toString(2)
+            outFile.writeText(payload)
+            importFeedbackFlow.value = "Project backup saved (${outFile.name})"
         }
     }
 

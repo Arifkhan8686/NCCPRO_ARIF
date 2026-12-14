@@ -174,6 +174,7 @@ fun MultiTrackTimelineSection(
     onOpenKeyframeSheet: () -> Unit = {},
     onOpenRemoveBgSheet: () -> Unit = {},
     onToggleQuickKeyframe: () -> Unit = {},
+    showLegacyActionBar: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -366,11 +367,24 @@ fun MultiTrackTimelineSection(
                     ) {
                         Text("TIME", fontSize = 8.sp, color = TextMuted, fontWeight = FontWeight.Bold)
                     }
-                    TrackHeaderCell("V1", ElectricBlueBright, 58.dp)
+                    TrackHeaderCell(
+                        label = "V1",
+                        color = ElectricBlueBright,
+                        height = 58.dp,
+                        statusTag = timelineState.trackControls[com.example.data.model.EditorTrackLane.VIDEO]?.let {
+                            when {
+                                it.isLocked -> "L"
+                                it.isHidden -> "H"
+                                it.isMuted -> "M"
+                                else -> null
+                            }
+                        },
+                    )
                     TrackHeaderCell("OVL", ElectricCyan, 36.dp)
                     TrackHeaderCell("TXT", ProGold, 36.dp)
                     TrackHeaderCell("STK", StatusTeal, 36.dp)
                     TrackHeaderCell("AUD", StatusViolet, 40.dp)
+                    TrackHeaderCell("FX", Color(0xFFFF6B9E), 34.dp)
                 }
 
                 // Horizontally Scrollable Ruler + Tracks + Playhead Overlay
@@ -461,6 +475,14 @@ fun MultiTrackTimelineSection(
                             onQuickAdd = onAddAudio,
                             showWaveform = true,
                         )
+
+                        // Track 6: Effects & Filters Track
+                        EffectsTrackRow(
+                            clips = clips,
+                            dpPerSecond = dpPerSec,
+                            onOpenEffects = onOpenEffectsSheet,
+                            onOpenFilters = onOpenFiltersSheet,
+                        )
                     }
 
                     // Gold Magnetic Snap Guide Line
@@ -470,17 +492,17 @@ fun MultiTrackTimelineSection(
                             modifier = Modifier
                                 .offset(x = snapX)
                                 .width(2.dp)
-                                .height(234.dp)
+                                .height(268.dp)
                                 .background(ProGold.copy(alpha = 0.85f))
                         )
                     }
 
-                    // Vertical Playhead Scrubber Indicator
+                    // Vertical Playhead Scrubber Indicator spanning all 6 lanes
                     Box(
                         modifier = Modifier
                             .offset(x = playheadOffsetDp - 1.dp)
                             .width(2.dp)
-                            .height(234.dp)
+                            .height(268.dp)
                             .background(Color.White),
                     )
                     Box(
@@ -488,14 +510,15 @@ fun MultiTrackTimelineSection(
                             .offset(x = playheadOffsetDp - 6.dp, y = 2.dp)
                             .size(12.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(ElectricBlueBright)
+                            .background(ElectricCyan)
                             .border(1.dp, Color.White, RoundedCornerShape(3.dp)),
                     )
                 }
             }
         }
 
-        // Pro Contextual Timeline Editing Toolbar
+        // Pro Contextual Timeline Editing Toolbar (shown only if legacy bar enabled)
+        if (showLegacyActionBar) {
         val selectedMainClip = (timelineState.selection as? TimelineSelection.MainClip)?.let { sel ->
             clips.firstOrNull { it.id == sel.clipId }
         }
@@ -863,11 +886,92 @@ fun MultiTrackTimelineSection(
                 )
             }
         }
+        }
     }
 }
 
 @Composable
-private fun TrackHeaderCell(label: String, color: Color, height: Dp) {
+private fun EffectsTrackRow(
+    clips: List<MediaClipEntity>,
+    dpPerSecond: Float,
+    onOpenEffects: () -> Unit,
+    onOpenFilters: () -> Unit,
+) {
+    val fxAccent = Color(0xFFFF6B9E)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .background(NavyVoid.copy(alpha = 0.55f))
+            .border(0.5.dp, NavyBorderSubtle)
+            .testTag("timeline_effects_track_row"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val styledClips = clips.filter { it.effectId != "none" || it.filterId != "none" }
+        if (styledClips.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = fxAccent.copy(alpha = 0.14f),
+                border = BorderStroke(0.8.dp, fxAccent.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .padding(horizontal = 8.dp)
+                    .clickable(onClick = onOpenEffects),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = fxAccent, modifier = Modifier.size(12.dp))
+                    Text("+ Add FX / Filter", fontSize = 10.sp, color = TextPrimary, maxLines = 1)
+                }
+            }
+        } else {
+            var cursorMs = 0L
+            clips.forEach { clip ->
+                val startDp = ((cursorMs / 1000f) * dpPerSecond).dp
+                val widthDp = ((clip.durationMs / 1000f) * dpPerSecond).dp.coerceAtLeast(42.dp)
+                val hasFx = clip.effectId != "none"
+                val hasFilter = clip.filterId != "none"
+                if (hasFx || hasFilter) {
+                    val label = buildString {
+                        if (hasFx) append("FX: ${clip.effectId.replace("_", " ")}")
+                        if (hasFx && hasFilter) append(" · ")
+                        if (hasFilter) append(clip.filterId.replace("_", " "))
+                    }
+                    Surface(
+                        onClick = { if (hasFx) onOpenEffects() else onOpenFilters() },
+                        shape = RoundedCornerShape(7.dp),
+                        color = fxAccent.copy(alpha = 0.24f),
+                        border = BorderStroke(1.dp, fxAccent.copy(alpha = 0.75f)),
+                        modifier = Modifier
+                            .offset(x = startDp)
+                            .width(widthDp - 2.dp)
+                            .height(24.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                cursorMs += clip.durationMs
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackHeaderCell(label: String, color: Color, height: Dp, statusTag: String? = null) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -875,17 +979,27 @@ private fun TrackHeaderCell(label: String, color: Color, height: Dp) {
             .border(0.5.dp, NavyBorderSubtle),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = RoundedCornerShape(5.dp),
-            color = color.copy(alpha = 0.16f),
-        ) {
-            Text(
-                text = label,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = color,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = color.copy(alpha = 0.16f),
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = color,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+            if (statusTag != null) {
+                Text(
+                    text = statusTag,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ProGold,
+                )
+            }
         }
     }
 }

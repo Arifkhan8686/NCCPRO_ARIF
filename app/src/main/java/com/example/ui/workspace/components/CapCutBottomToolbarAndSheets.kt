@@ -110,6 +110,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.net.Uri
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import com.example.data.local.MediaClipEntity
 import com.example.data.local.ProjectEntity
 import com.example.data.local.TimelineTrackItemEntity
@@ -118,6 +121,7 @@ import com.example.data.model.AudioEqPreset
 import com.example.data.model.AudioVoiceChangerPreset
 import com.example.data.model.BeautyRetouchConfig
 import com.example.data.model.CameraMotionPreset
+import com.example.data.model.CapCutBottomMode
 import com.example.data.model.CapCutMoreCategory
 import com.example.data.model.CapCutPrimaryTool
 import com.example.data.model.EditorTrackLane
@@ -146,15 +150,16 @@ import com.example.ui.workspace.TimelineEditState
 import kotlin.math.roundToInt
 
 /**
- * Sleek dark CapCut-style primary bottom toolbar in the exact required order:
- * Trim -> Split -> Speed -> Volume -> Fade -> Filters -> Effects -> Beauty ->
- * Overlay -> Remove BG -> Keyframe -> Mask -> Text -> Sticker -> More
+ * Sleek dark CapCut-style primary horizontal tool row matching the reference layout:
+ * Edit -> Audio -> Text -> Overlay -> Effects -> Filters -> Adjust ->
+ * Trim -> Split -> Speed -> Volume -> Fade -> Beauty -> Remove BG -> Keyframe -> Mask -> Sticker -> More
  */
 @Composable
 fun CapCutBottomToolbar(
     activeTool: CapCutPrimaryTool?,
     hasMedia: Boolean,
     onSelectTool: (CapCutPrimaryTool) -> Unit,
+    applyNavBarPadding: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -164,13 +169,13 @@ fun CapCutBottomToolbar(
             .testTag("capcut_bottom_toolbar"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = Color(0xFF1F2638))
+            HorizontalDivider(thickness = 1.dp, color = Color(0xFF1B2131))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .then(if (applyNavBarPadding) Modifier.navigationBarsPadding() else Modifier),
             ) {
                 items(
                     items = CapCutPrimaryTool.entries,
@@ -178,6 +183,7 @@ fun CapCutBottomToolbar(
                 ) { tool ->
                     val isSelected = activeTool == tool
                     val enabled = when (tool) {
+                        CapCutPrimaryTool.AUDIO,
                         CapCutPrimaryTool.OVERLAY,
                         CapCutPrimaryTool.TEXT,
                         CapCutPrimaryTool.STICKER,
@@ -191,9 +197,9 @@ fun CapCutBottomToolbar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .widthIn(min = 58.dp)
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .widthIn(min = 56.dp)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (isSelected) accent.copy(alpha = 0.16f) else Color.Transparent
                             )
@@ -207,9 +213,9 @@ fun CapCutBottomToolbar(
                             tint = when {
                                 !enabled -> Color(0xFF475066)
                                 isSelected -> accent
-                                else -> Color(0xFFE6ECFA)
+                                else -> Color(0xFFEDF2FC)
                             },
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
@@ -219,7 +225,7 @@ fun CapCutBottomToolbar(
                             color = when {
                                 !enabled -> Color(0xFF475066)
                                 isSelected -> accent
-                                else -> Color(0xFFB4BED4)
+                                else -> Color(0xFFB5BFD6)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -232,30 +238,114 @@ fun CapCutBottomToolbar(
     }
 }
 
+/**
+ * Sleek dark CapCut-style bottom navigation / mode strip positioned directly underneath
+ * the primary horizontal tool row.
+ */
+@Composable
+fun CapCutBottomModeBar(
+    activeMode: CapCutBottomMode,
+    onSelectMode: (CapCutBottomMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = Color(0xFF07090E),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("capcut_bottom_mode_bar"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(thickness = 1.dp, color = Color(0xFF171C2A))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CapCutBottomMode.entries.forEach { mode ->
+                    val selected = activeMode == mode
+                    val icon = when (mode) {
+                        CapCutBottomMode.EDIT -> Icons.Rounded.ContentCut
+                        CapCutBottomMode.AUDIO -> Icons.Rounded.MusicNote
+                        CapCutBottomMode.LAYERS -> Icons.Rounded.Layers
+                        CapCutBottomMode.AI_STUDIO -> Icons.Rounded.AutoFixHigh
+                        CapCutBottomMode.STUDIO_3D -> Icons.Rounded.ViewInAr
+                    }
+                    val accent = when (mode) {
+                        CapCutBottomMode.EDIT -> Color.White
+                        CapCutBottomMode.AUDIO -> StatusTeal
+                        CapCutBottomMode.LAYERS -> ElectricCyan
+                        CapCutBottomMode.AI_STUDIO -> ProGold
+                        CapCutBottomMode.STUDIO_3D -> ElectricBlueBright
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelectMode(mode) }
+                            .testTag("capcut_mode_${mode.id}"),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = mode.label,
+                            tint = if (selected) accent else Color(0xFF7B86A0),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = mode.label,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) accent else Color(0xFF7B86A0),
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height(2.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(if (selected) accent else Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun toolIcon(tool: CapCutPrimaryTool): ImageVector = when (tool) {
-    CapCutPrimaryTool.TRIM -> Icons.Rounded.Tune
+    CapCutPrimaryTool.EDIT -> Icons.Rounded.ContentCut
+    CapCutPrimaryTool.AUDIO -> Icons.Rounded.MusicNote
+    CapCutPrimaryTool.TEXT -> Icons.Rounded.TextFields
+    CapCutPrimaryTool.OVERLAY -> Icons.Rounded.Layers
+    CapCutPrimaryTool.EFFECTS -> Icons.Rounded.AutoAwesome
+    CapCutPrimaryTool.FILTERS -> Icons.Rounded.ColorLens
+    CapCutPrimaryTool.ADJUST -> Icons.Rounded.Tune
+    CapCutPrimaryTool.TRIM -> Icons.Rounded.Crop
     CapCutPrimaryTool.SPLIT -> Icons.Rounded.ContentCut
     CapCutPrimaryTool.SPEED -> Icons.Rounded.Speed
     CapCutPrimaryTool.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
     CapCutPrimaryTool.FADE -> Icons.Rounded.Gradient
-    CapCutPrimaryTool.FILTERS -> Icons.Rounded.ColorLens
-    CapCutPrimaryTool.EFFECTS -> Icons.Rounded.AutoAwesome
     CapCutPrimaryTool.BEAUTY -> Icons.Rounded.FaceRetouchingNatural
-    CapCutPrimaryTool.OVERLAY -> Icons.Rounded.Layers
     CapCutPrimaryTool.REMOVE_BG -> Icons.Rounded.PersonRemove
     CapCutPrimaryTool.KEYFRAME -> Icons.Rounded.Diamond
     CapCutPrimaryTool.MASK -> Icons.Rounded.FilterBAndW
-    CapCutPrimaryTool.TEXT -> Icons.Rounded.TextFields
     CapCutPrimaryTool.STICKER -> Icons.Rounded.EmojiEmotions
     CapCutPrimaryTool.MORE -> Icons.Rounded.MoreHoriz
 }
 
 private fun toolAccentColor(tool: CapCutPrimaryTool): Color = when (tool) {
+    CapCutPrimaryTool.EDIT, CapCutPrimaryTool.SPLIT, CapCutPrimaryTool.SPEED, CapCutPrimaryTool.OVERLAY, CapCutPrimaryTool.REMOVE_BG -> ElectricCyan
+    CapCutPrimaryTool.AUDIO, CapCutPrimaryTool.STICKER, CapCutPrimaryTool.FADE -> StatusTeal
     CapCutPrimaryTool.TRIM, CapCutPrimaryTool.KEYFRAME, CapCutPrimaryTool.TEXT, CapCutPrimaryTool.BEAUTY -> ProGold
-    CapCutPrimaryTool.SPLIT, CapCutPrimaryTool.SPEED, CapCutPrimaryTool.OVERLAY, CapCutPrimaryTool.REMOVE_BG -> ElectricCyan
     CapCutPrimaryTool.VOLUME, CapCutPrimaryTool.EFFECTS -> StatusViolet
-    CapCutPrimaryTool.STICKER, CapCutPrimaryTool.FADE -> StatusTeal
-    CapCutPrimaryTool.FILTERS, CapCutPrimaryTool.MASK, CapCutPrimaryTool.MORE -> ElectricBlueBright
+    CapCutPrimaryTool.FILTERS, CapCutPrimaryTool.ADJUST, CapCutPrimaryTool.MASK, CapCutPrimaryTool.MORE -> ElectricBlueBright
 }
 
 /**
@@ -1008,3 +1098,115 @@ private fun MoreActionTile(
         }
     }
 }
+
+/**
+ * CapCut-style Cover Selector Sheet: choose a frame from any timeline clip or pick
+ * a custom cover image via the zero-permission Android Photo Picker.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CapCutCoverPickerSheet(
+    currentCoverUri: String?,
+    clips: List<MediaClipEntity>,
+    onPickCustomPhoto: () -> Unit,
+    onSelectClipAsCover: (MediaClipEntity) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = NavySurface,
+        contentColor = TextPrimary,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding()
+                .testTag("capcut_cover_picker_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = "Video Cover",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "Select a timeline clip thumbnail or upload a custom cover photo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
+            if (clips.isNotEmpty()) {
+                Text("Select from Timeline Clips", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(items = clips, key = { it.id }) { clip ->
+                        val isCurrent = currentCoverUri == clip.uri
+                        Surface(
+                            onClick = {
+                                onSelectClipAsCover(clip)
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = NavyCard,
+                            border = BorderStroke(if (isCurrent) 2.dp else 1.dp, if (isCurrent) ElectricCyan else NavyBorder),
+                            modifier = Modifier
+                                .size(width = 88.dp, height = 104.dp)
+                                .testTag("cover_clip_option_${clip.id}"),
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                AsyncImage(
+                                    model = Uri.parse(clip.uri),
+                                    contentDescription = clip.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                                )
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.6f),
+                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = clip.displayName,
+                                        fontSize = 9.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    onDismiss()
+                    onPickCustomPhoto()
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = NavyVoid),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("cover_upload_custom_btn"),
+            ) {
+                Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Upload Custom Cover Photo", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+

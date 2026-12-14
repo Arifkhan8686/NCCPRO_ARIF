@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -134,6 +135,8 @@ fun VideoPreviewStage(
     onImportPhotos: () -> Unit,
     selectedTrackItemId: Long? = null,
     onOverlayTransformCommit: ((itemId: Long, posX: Float, posY: Float, scale: Float, rotationDeg: Float) -> Unit)? = null,
+    viewportHeight: Dp = 236.dp,
+    showLegacyTransportBar: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var fillCanvas by remember { mutableStateOf(false) }
@@ -238,16 +241,16 @@ fun VideoPreviewStage(
     ) {
         // Canvas Viewport Box
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = NavySurface,
-            border = BorderStroke(1.dp, NavyBorder),
+            shape = RoundedCornerShape(if (showLegacyTransportBar) 20.dp else 14.dp),
+            color = if (showLegacyTransportBar) NavySurface else Color(0xFF050609),
+            border = BorderStroke(1.dp, if (showLegacyTransportBar) NavyBorder else Color(0xFF1A1F2E)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(236.dp)
-                    .padding(10.dp),
+                    .height(viewportHeight)
+                    .padding(if (showLegacyTransportBar) 10.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (clipCount == 0 && !isImporting) {
@@ -774,6 +777,7 @@ fun VideoPreviewStage(
         }
 
         // Compact Pro Transport Bar with Frame-by-Frame Stepping (-1f / +1f)
+        if (showLegacyTransportBar) {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = NavyCard,
@@ -959,6 +963,7 @@ fun VideoPreviewStage(
                     }
                 }
             }
+        }
         }
     }
 }

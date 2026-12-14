@@ -28,14 +28,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -78,8 +87,10 @@ import com.example.core.TimeFormatter
 import com.example.data.local.MediaClipEntity
 import com.example.data.local.TimelineTrackItemEntity
 import com.example.data.model.AspectRatioPreset
+import com.example.data.model.CapCutBottomMode
 import com.example.data.model.CapCutPrimaryTool
 import com.example.data.model.ClipLookOverride
+import com.example.data.model.EditorResolutionOption
 import com.example.data.model.EditorTrackLane
 import com.example.data.model.MediaType
 import com.example.data.model.StudioTextPresets
@@ -108,7 +119,9 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.workspace.components.AudioClipEditorSheet
 import com.example.ui.workspace.components.AudioStudioHubSheet
 import com.example.ui.workspace.components.CapCutBeautySheet
+import com.example.ui.workspace.components.CapCutBottomModeBar
 import com.example.ui.workspace.components.CapCutBottomToolbar
+import com.example.ui.workspace.components.CapCutCoverPickerSheet
 import com.example.ui.workspace.components.CapCutFadeSheet
 import com.example.ui.workspace.components.CapCutMoreToolsHubSheet
 import com.example.ui.workspace.components.ClipCropSheet
@@ -188,7 +201,12 @@ private fun ProjectWorkspaceDarkCapCutContent(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var activePrimaryTool by remember { mutableStateOf<CapCutPrimaryTool?>(null) }
+    var activePrimaryTool by remember { mutableStateOf<CapCutPrimaryTool?>(CapCutPrimaryTool.EDIT) }
+    var activeBottomMode by remember { mutableStateOf(CapCutBottomMode.EDIT) }
+    var isFullscreenPreview by remember { mutableStateOf(false) }
+    var showResolutionMenu by remember { mutableStateOf(false) }
+    var showCoverPickerSheet by remember { mutableStateOf(false) }
+    var showAllSecondaryTracks by remember { mutableStateOf(false) }
 
     var showRenameDialog by remember { mutableStateOf(false) }
     var showMediaLibrarySheet by remember { mutableStateOf(false) }
@@ -306,6 +324,10 @@ private fun ProjectWorkspaceDarkCapCutContent(
             }
         },
     )
+    val coverPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) viewModel.setProjectCoverFromUri(uri) },
+    )
 
     val launchVideoPicker = {
         multipleMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
@@ -394,7 +416,7 @@ private fun ProjectWorkspaceDarkCapCutContent(
                 .fillMaxSize()
                 .widthIn(max = 860.dp),
         ) {
-            // 1. TOP DARK CAPCUT STUDIO HEADER (Zero clipped/overlapping text)
+            // 1. TOP DARK CAPCUT HEADER: Close/Back (X) · NCC PRO · Resolution (1080P/4K) · Export
             Surface(
                 color = CapCutHeaderBg,
                 modifier = Modifier
@@ -404,7 +426,7 @@ private fun ProjectWorkspaceDarkCapCutContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -420,93 +442,144 @@ private fun ProjectWorkspaceDarkCapCutContent(
                             .testTag("workspace_back_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(id = R.string.workspace_back_cd),
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
 
-                    // Project Title + Aspect Ratio / Resolution Pill (Tappable for Project Specs)
+                    // Center-Left NCC PRO Branding + Project Title (Tappable for Project Specs)
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(enabled = project != null) { showSpecsSheet = true }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
                             .testTag("workspace_header_specs_trigger"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
-                                text = project?.title ?: "NCC PRO Editor",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                text = "NCC PRO",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.testTag("workspace_brand_title"),
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Project settings",
-                                tint = ElectricCyan,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = ProGold.copy(alpha = 0.16f),
+                                border = BorderStroke(0.8.dp, ProGold.copy(alpha = 0.65f)),
+                            ) {
+                                Text(
+                                    text = "ARIF SKP",
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ProGold,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
                         }
                         project?.let {
                             Text(
-                                text = "${it.aspectRatio} · ${it.targetResolution.uppercase()} · ${it.targetFps}FPS · ${TimeFormatter.formatDuration(state.totalDurationMs)}",
+                                text = "${it.title} · ${it.aspectRatio} · ${it.targetFps}FPS",
                                 fontSize = 10.sp,
-                                color = Color(0xFF98A4BE),
+                                color = Color(0xFF93A0BA),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
 
-                    // Quick + Media Import Button
-                    Surface(
-                        onClick = launchAllMediaPicker,
-                        shape = RoundedCornerShape(10.dp),
-                        color = CapCutPillBg,
-                        border = BorderStroke(1.dp, Color(0xFF283147)),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("workspace_quick_add_media_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Add media",
-                                tint = ElectricCyan,
-                                modifier = Modifier.size(20.dp),
-                            )
+                    // Resolution Selector Pill (720P / 1080P / 1440P / 4K)
+                    project?.let { proj ->
+                        val currentRes = EditorResolutionOption.fromStored(proj.targetResolution)
+                        Box {
+                            Surface(
+                                onClick = { showResolutionMenu = true },
+                                shape = RoundedCornerShape(9.dp),
+                                color = CapCutPillBg,
+                                border = BorderStroke(1.dp, Color(0xFF283147)),
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .testTag("workspace_resolution_selector"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = currentRes.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Select resolution",
+                                        tint = Color(0xFFB4BED4),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showResolutionMenu,
+                                onDismissRequest = { showResolutionMenu = false },
+                                containerColor = NavySurface,
+                            ) {
+                                EditorResolutionOption.entries.forEach { option ->
+                                    val isCurrent = option == currentRes
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = option.label,
+                                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                    color = if (isCurrent) ElectricCyan else Color.White,
+                                                    fontSize = 13.sp,
+                                                )
+                                                Text(
+                                                    text = option.subtitle,
+                                                    fontSize = 10.sp,
+                                                    color = TextSecondary,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            showResolutionMenu = false
+                                            viewModel.updateResolution(option)
+                                        },
+                                        modifier = Modifier.testTag("resolution_option_${option.id}"),
+                                    )
+                                }
+                            }
                         }
-                    }
 
-                    // High-Contrast CapCut Export CTA Button
-                    project?.let {
+                        // Bright Top-Right Export Button
                         Button(
                             onClick = {
                                 previewPlayer.pause()
-                                onOpenExport(it.id)
+                                onOpenExport(proj.id)
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ProGold,
-                                contentColor = Color(0xFF090B11),
+                                containerColor = ElectricCyan,
+                                contentColor = Color(0xFF06090F),
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .height(40.dp)
+                                .height(36.dp)
                                 .testTag("workspace_export_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Publish,
                                 contentDescription = "Export video",
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -522,15 +595,20 @@ private fun ProjectWorkspaceDarkCapCutContent(
 
             if (project != null) {
                 val activeRatio = AspectRatioPreset.fromId(project.aspectRatio)
+                val isClipAudioMuted = if (state.clips.isNotEmpty()) {
+                    state.clips.all { it.isMuted }
+                } else {
+                    trackControls[EditorTrackLane.VIDEO]?.isMuted == true
+                }
 
-                // 2. PREVIEW STAGE + TRANSPORT BAR + MIDDLE 6-TRACK DARK TIMELINE
+                // 2. PREVIEW STAGE + COMPACT PLAYBACK ROW + CAPCUT TIMELINE
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     VideoPreviewStage(
                         exoPlayer = previewPlayer.exoPlayer,
@@ -570,9 +648,96 @@ private fun ProjectWorkspaceDarkCapCutContent(
                                 )
                             }
                         },
+                        viewportHeight = if (isFullscreenPreview) 460.dp else 248.dp,
+                        showLegacyTransportBar = false,
                     )
 
-                    // Dark 6-Track Timeline (V1, OVL, TXT, STK, AUD, FX)
+                    // Compact CapCut Playback Row: Left Expand/Fullscreen · Center Play/Pause · Right Undo/Redo
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                            .testTag("capcut_playback_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Left: Fullscreen / Expand Preview toggle
+                        IconButton(
+                            onClick = { isFullscreenPreview = !isFullscreenPreview },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("workspace_fullscreen_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (isFullscreenPreview) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = if (isFullscreenPreview) "Exit fullscreen preview" else "Expand fullscreen preview",
+                                tint = if (isFullscreenPreview) ElectricCyan else Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+
+                        // Center: Bold Play / Pause
+                        Surface(
+                            onClick = previewPlayer::togglePlayPause,
+                            enabled = state.clips.isNotEmpty(),
+                            shape = RoundedCornerShape(22.dp),
+                            color = if (state.clips.isNotEmpty()) Color(0xFF191F2E) else Color(0xFF121520),
+                            border = BorderStroke(
+                                1.dp,
+                                if (state.clips.isNotEmpty()) Color(0xFF2D374E) else Color(0xFF1B2030),
+                            ),
+                            modifier = Modifier
+                                .size(width = 52.dp, height = 38.dp)
+                                .testTag("preview_play_pause_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (playbackSnapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(id = R.string.cd_play_pause),
+                                    tint = if (state.clips.isNotEmpty()) Color.White else Color(0xFF566078),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+
+                        // Right: Undo & Redo
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            IconButton(
+                                onClick = viewModel::undo,
+                                enabled = state.timeline.canUndo,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("timeline_undo_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                    contentDescription = "Undo",
+                                    tint = if (state.timeline.canUndo) Color.White else Color(0xFF4F586E),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = viewModel::redo,
+                                enabled = state.timeline.canRedo,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("timeline_redo_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Redo,
+                                    contentDescription = "Redo",
+                                    tint = if (state.timeline.canRedo) Color.White else Color(0xFF4F586E),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. CAPCUT TIMELINE & CLIP ROW (Mute clip audio + Cover + Filmstrip + 3s Outro + Audio Waveform)
+                    if (!isFullscreenPreview) {
                     MultiTrackTimelineSection(
                         clips = state.clips,
                         trackItems = state.trackItems,
@@ -711,58 +876,114 @@ private fun ProjectWorkspaceDarkCapCutContent(
                                 activeClipOffsetMs = playbackSnapshot.activeClipOffsetMs,
                             )
                         },
+                        projectThumbnailUri = project.thumbnailUri,
+                        isClipAudioMuted = isClipAudioMuted,
+                        onToggleMuteClipAudio = {
+                            val nowMuted = viewModel.toggleMuteAllVideoClips()
+                            if (nowMuted != playbackSnapshot.isMuted) {
+                                previewPlayer.toggleMute()
+                            }
+                        },
+                        onOpenCoverPicker = {
+                            previewPlayer.pause()
+                            showCoverPickerSheet = true
+                        },
+                        showAllSecondaryTracks = showAllSecondaryTracks,
+                        onToggleShowAllSecondaryTracks = { showAllSecondaryTracks = !showAllSecondaryTracks },
+                        useCapCutReferenceHeader = true,
                         showLegacyActionBar = false,
                     )
+                    }
                 }
 
-                // 3. PINNED DARK CAPCUT BOTTOM TOOLBAR IN EXACT PRIMARY ORDER
-                CapCutBottomToolbar(
-                    activeTool = activePrimaryTool,
-                    hasMedia = state.clips.isNotEmpty() || state.trackItems.isNotEmpty(),
-                    onSelectTool = { tool ->
-                        activePrimaryTool = tool
-                        when (tool) {
-                            CapCutPrimaryTool.TRIM -> resolveActiveMainClip()?.let { clipToTrim = it }
-                            CapCutPrimaryTool.SPLIT -> viewModel.splitAtPlayhead(playbackSnapshot.positionMs)
-                            CapCutPrimaryTool.SPEED -> resolveActiveMainClip()?.let { clipForSpeed = it }
-                            CapCutPrimaryTool.VOLUME -> openVolumeMixer()
-                            CapCutPrimaryTool.FADE -> showFadeSheet = true
-                            CapCutPrimaryTool.FILTERS -> resolveActiveMainClip()?.let { clipForFilters = it }
-                            CapCutPrimaryTool.EFFECTS -> resolveActiveMainClip()?.let { clipForEffects = it }
-                            CapCutPrimaryTool.BEAUTY -> resolveActiveMainClip()?.let { clipForBeauty = it }
-                            CapCutPrimaryTool.OVERLAY -> {
-                                previewPlayer.pause()
-                                showOverlayStudioSheet = true
+                // 4. PRIMARY CAPCUT HORIZONTAL TOOL ROW + SLEEK DARK BOTTOM MODE BAR
+                if (!isFullscreenPreview) {
+                    CapCutBottomToolbar(
+                        activeTool = activePrimaryTool,
+                        hasMedia = state.clips.isNotEmpty() || state.trackItems.isNotEmpty(),
+                        applyNavBarPadding = false,
+                        onSelectTool = { tool ->
+                            activePrimaryTool = tool
+                            when (tool) {
+                                CapCutPrimaryTool.EDIT -> {
+                                    activeBottomMode = CapCutBottomMode.EDIT
+                                    resolveActiveMainClip()?.let { clipToTrim = it }
+                                }
+                                CapCutPrimaryTool.AUDIO -> {
+                                    activeBottomMode = CapCutBottomMode.AUDIO
+                                    showAudioHubSheet = true
+                                }
+                                CapCutPrimaryTool.TEXT -> {
+                                    val selText = state.selectedTrackItem?.takeIf { it.trackType == TrackType.TEXT.id }
+                                    textItemToEdit = selText
+                                    showAddTextSheet = true
+                                }
+                                CapCutPrimaryTool.OVERLAY -> {
+                                    activeBottomMode = CapCutBottomMode.LAYERS
+                                    previewPlayer.pause()
+                                    showOverlayStudioSheet = true
+                                }
+                                CapCutPrimaryTool.EFFECTS -> resolveActiveMainClip()?.let { clipForEffects = it }
+                                CapCutPrimaryTool.FILTERS -> resolveActiveMainClip()?.let { clipForFilters = it }
+                                CapCutPrimaryTool.ADJUST -> resolveActiveMainClip()?.let { clipToAdjust = it }
+                                CapCutPrimaryTool.TRIM -> resolveActiveMainClip()?.let { clipToTrim = it }
+                                CapCutPrimaryTool.SPLIT -> viewModel.splitAtPlayhead(playbackSnapshot.positionMs)
+                                CapCutPrimaryTool.SPEED -> resolveActiveMainClip()?.let { clipForSpeed = it }
+                                CapCutPrimaryTool.VOLUME -> openVolumeMixer()
+                                CapCutPrimaryTool.FADE -> showFadeSheet = true
+                                CapCutPrimaryTool.BEAUTY -> resolveActiveMainClip()?.let { clipForBeauty = it }
+                                CapCutPrimaryTool.REMOVE_BG -> {
+                                    previewPlayer.pause()
+                                    showRemoveBgSheet = true
+                                }
+                                CapCutPrimaryTool.KEYFRAME -> {
+                                    previewPlayer.pause()
+                                    showKeyframeSheet = true
+                                }
+                                CapCutPrimaryTool.MASK -> {
+                                    previewPlayer.pause()
+                                    showMaskSheet = true
+                                }
+                                CapCutPrimaryTool.STICKER -> {
+                                    val selSticker = state.selectedTrackItem?.takeIf { it.trackType == TrackType.STICKER.id }
+                                    stickerItemToEdit = selSticker
+                                    showAddStickerSheet = true
+                                }
+                                CapCutPrimaryTool.MORE -> {
+                                    previewPlayer.pause()
+                                    showMoreToolsHub = true
+                                }
                             }
-                            CapCutPrimaryTool.REMOVE_BG -> {
-                                previewPlayer.pause()
-                                showRemoveBgSheet = true
+                        },
+                    )
+
+                    CapCutBottomModeBar(
+                        activeMode = activeBottomMode,
+                        onSelectMode = { mode ->
+                            activeBottomMode = mode
+                            when (mode) {
+                                CapCutBottomMode.EDIT -> {
+                                    activePrimaryTool = CapCutPrimaryTool.EDIT
+                                }
+                                CapCutBottomMode.AUDIO -> {
+                                    activePrimaryTool = CapCutPrimaryTool.AUDIO
+                                    showAudioHubSheet = true
+                                }
+                                CapCutBottomMode.LAYERS -> {
+                                    showAllSecondaryTracks = !showAllSecondaryTracks
+                                }
+                                CapCutBottomMode.AI_STUDIO -> {
+                                    previewPlayer.pause()
+                                    showAiToolsSheet = true
+                                }
+                                CapCutBottomMode.STUDIO_3D -> {
+                                    previewPlayer.pause()
+                                    onOpenThreeDStudio(project.id)
+                                }
                             }
-                            CapCutPrimaryTool.KEYFRAME -> {
-                                previewPlayer.pause()
-                                showKeyframeSheet = true
-                            }
-                            CapCutPrimaryTool.MASK -> {
-                                previewPlayer.pause()
-                                showMaskSheet = true
-                            }
-                            CapCutPrimaryTool.TEXT -> {
-                                val selText = state.selectedTrackItem?.takeIf { it.trackType == TrackType.TEXT.id }
-                                textItemToEdit = selText
-                                showAddTextSheet = true
-                            }
-                            CapCutPrimaryTool.STICKER -> {
-                                val selSticker = state.selectedTrackItem?.takeIf { it.trackType == TrackType.STICKER.id }
-                                stickerItemToEdit = selSticker
-                                showAddStickerSheet = true
-                            }
-                            CapCutPrimaryTool.MORE -> {
-                                previewPlayer.pause()
-                                showMoreToolsHub = true
-                            }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
 
@@ -770,11 +991,24 @@ private fun ProjectWorkspaceDarkCapCutContent(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 78.dp, start = 14.dp, end = 14.dp),
+                .padding(bottom = 122.dp, start = 14.dp, end = 14.dp),
         )
     }
 
     // --- CAPCUT MODULAR SHEETS & HUBS ---
+
+    // Video Cover Picker Sheet
+    if (showCoverPickerSheet && project != null) {
+        CapCutCoverPickerSheet(
+            currentCoverUri = project.thumbnailUri,
+            clips = state.clips,
+            onPickCustomPhoto = {
+                coverPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onSelectClipAsCover = { clip -> viewModel.setProjectCoverFromClip(clip) },
+            onDismiss = { showCoverPickerSheet = false },
+        )
+    }
 
     // Beauty & Portrait Sheet
     clipForBeauty?.let { clip ->

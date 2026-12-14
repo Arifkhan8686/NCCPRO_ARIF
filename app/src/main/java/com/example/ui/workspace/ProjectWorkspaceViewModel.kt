@@ -1870,6 +1870,75 @@ class ProjectWorkspaceViewModel(
         }
     }
 
+    fun updateResolution(option: com.example.data.model.EditorResolutionOption) {
+        val current = uiState.value.project ?: return
+        viewModelScope.launch {
+            projectRepository.updateProjectSpecs(
+                projectId = projectId,
+                aspectRatio = AspectRatioPreset.fromId(current.aspectRatio),
+                targetFps = current.targetFps,
+                targetResolution = option.id,
+            )
+            importFeedbackFlow.value = "Export resolution set to ${option.label}"
+        }
+    }
+
+    fun toggleMuteAllVideoClips(): Boolean {
+        val clips = uiState.value.clips
+        val currentlyMuted = if (clips.isNotEmpty()) {
+            clips.all { it.isMuted }
+        } else {
+            timelineEditFlow.value.trackControls[com.example.data.model.EditorTrackLane.VIDEO]?.isMuted == true
+        }
+        val nextMuted = !currentlyMuted
+        val controls = timelineEditFlow.value.trackControls.toMutableMap()
+        val videoState = controls[com.example.data.model.EditorTrackLane.VIDEO]
+            ?: com.example.data.model.TrackLaneControlState(com.example.data.model.EditorTrackLane.VIDEO)
+        controls[com.example.data.model.EditorTrackLane.VIDEO] = videoState.copy(isMuted = nextMuted)
+        timelineEditFlow.value = timelineEditFlow.value.copy(trackControls = controls)
+
+        if (clips.isNotEmpty()) {
+            viewModelScope.launch {
+                checkpointForUndo()
+                clips.forEach { clip ->
+                    projectRepository.updateVideoClipAudioSettings(
+                        projectId = projectId,
+                        clipId = clip.id,
+                        volume = clip.volume,
+                        isMuted = nextMuted,
+                        fadeInMs = clip.fadeInMs,
+                        fadeOutMs = clip.fadeOutMs,
+                    )
+                }
+                importFeedbackFlow.value = if (nextMuted) "Clip audio muted" else "Clip audio unmuted"
+            }
+        } else {
+            importFeedbackFlow.value = if (nextMuted) "Clip audio muted" else "Clip audio unmuted"
+        }
+        return nextMuted
+    }
+
+    fun setProjectCoverFromUri(uri: Uri) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                val imported = mediaImportManager.importUris(projectId, listOf(uri), 3_000L).firstOrNull()
+                val coverUri = imported?.uri ?: uri.toString()
+                projectRepository.updateProjectThumbnail(projectId, coverUri)
+                importFeedbackFlow.value = "Video cover updated"
+            } finally {
+                isImportingFlow.value = false
+            }
+        }
+    }
+
+    fun setProjectCoverFromClip(clip: MediaClipEntity) {
+        viewModelScope.launch {
+            projectRepository.updateProjectThumbnail(projectId, clip.uri)
+            importFeedbackFlow.value = "Cover set from ${clip.displayName}"
+        }
+    }
+
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     class Factory(

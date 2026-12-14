@@ -1,29 +1,67 @@
 package com.example.data.model
 
 /**
- * Exact primary CapCut-style bottom toolbar order for NCC PRO Video Editor:
- * Trim -> Split -> Speed -> Volume -> Fade -> Filters -> Effects -> Beauty ->
- * Overlay -> Remove BG -> Keyframe -> Mask -> Text -> Sticker -> More
+ * Primary horizontal CapCut-style editor tool row for NCC PRO Video Editor:
+ * Edit -> Audio -> Text -> Overlay -> Effects -> Filters -> Adjust ->
+ * Trim -> Split -> Speed -> Volume -> Fade -> Beauty -> Remove BG -> Keyframe -> Mask -> Sticker -> More
  */
 enum class CapCutPrimaryTool(
     val id: String,
     val label: String,
 ) {
+    EDIT("edit", "Edit"),
+    AUDIO("audio", "Audio"),
+    TEXT("text", "Text"),
+    OVERLAY("overlay", "Overlay"),
+    EFFECTS("effects", "Effects"),
+    FILTERS("filters", "Filters"),
+    ADJUST("adjust", "Adjust"),
     TRIM("trim", "Trim"),
     SPLIT("split", "Split"),
     SPEED("speed", "Speed"),
     VOLUME("volume", "Volume"),
     FADE("fade", "Fade"),
-    FILTERS("filters", "Filters"),
-    EFFECTS("effects", "Effects"),
     BEAUTY("beauty", "Beauty"),
-    OVERLAY("overlay", "Overlay"),
     REMOVE_BG("remove_bg", "Remove BG"),
     KEYFRAME("keyframe", "Keyframe"),
     MASK("mask", "Mask"),
-    TEXT("text", "Text"),
     STICKER("sticker", "Sticker"),
     MORE("more", "More");
+}
+
+/**
+ * Bottom navigation / studio mode tabs displayed beneath the primary tool row.
+ */
+enum class CapCutBottomMode(
+    val id: String,
+    val label: String,
+) {
+    EDIT("mode_edit", "Edit"),
+    AUDIO("mode_audio", "Audio"),
+    LAYERS("mode_layers", "Layers"),
+    AI_STUDIO("mode_ai", "AI Studio"),
+    STUDIO_3D("mode_3d", "3D / Pro");
+}
+
+/**
+ * Quick top-bar resolution selector options matching the CapCut header pill.
+ */
+enum class EditorResolutionOption(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+) {
+    HD_720("720p", "720P", "HD · Fast Export"),
+    FHD_1080("1080p", "1080P", "Full HD · Recommended"),
+    QHD_1440("1440p", "1440P", "2K QHD · High Detail"),
+    UHD_4K("4k", "4K", "Ultra HD · Cinema Master");
+
+    companion object {
+        fun fromStored(value: String?): EditorResolutionOption {
+            val norm = value?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.id == norm || it.label.lowercase() == norm } ?: FHD_1080
+        }
+    }
 }
 
 /**

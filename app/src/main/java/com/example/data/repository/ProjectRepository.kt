@@ -1275,6 +1275,19 @@ class ProjectRepository(
         )
     }
 
+    suspend fun updateProjectThumbnail(
+        projectId: Long,
+        thumbnailUri: String?,
+    ) {
+        val existing = projectDao.getProjectById(projectId) ?: return
+        projectDao.updateProject(
+            existing.copy(
+                thumbnailUri = thumbnailUri,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+        )
+    }
+
     suspend fun deleteProject(projectId: Long) {
         projectDao.deleteProjectById(projectId)
     }

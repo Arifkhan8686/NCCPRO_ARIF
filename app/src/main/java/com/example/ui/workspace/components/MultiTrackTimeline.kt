@@ -62,7 +62,10 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewInAr
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
@@ -70,6 +73,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -120,7 +124,11 @@ import com.example.ui.workspace.TimelineEditState
 import com.example.ui.workspace.TimelineSelection
 import kotlin.math.roundToInt
 
-private val TRACK_LABEL_WIDTH = 44.dp
+private val TRACK_LABEL_WIDTH = 70.dp
+private val CAPCUT_TIMELINE_BG = Color(0xFF0A0C12)
+private val CAPCUT_LEFT_COL_BG = Color(0xFF0E1118)
+private val CAPCUT_SOUND_BAR_BG = Color(0xFF15252B)
+private val CAPCUT_SOUND_ACCENT = Color(0xFF1FD1C5)
 
 @Composable
 fun MultiTrackTimelineSection(
@@ -174,6 +182,13 @@ fun MultiTrackTimelineSection(
     onOpenKeyframeSheet: () -> Unit = {},
     onOpenRemoveBgSheet: () -> Unit = {},
     onToggleQuickKeyframe: () -> Unit = {},
+    projectThumbnailUri: String? = null,
+    isClipAudioMuted: Boolean = false,
+    onToggleMuteClipAudio: () -> Unit = {},
+    onOpenCoverPicker: () -> Unit = {},
+    showAllSecondaryTracks: Boolean = false,
+    onToggleShowAllSecondaryTracks: () -> Unit = {},
+    useCapCutReferenceHeader: Boolean = true,
     showLegacyActionBar: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -183,162 +198,266 @@ fun MultiTrackTimelineSection(
     val pxPerSec = with(density) { dpPerSec.dp.toPx() }
     val pxPerMs = pxPerSec / 1000f
 
-    val totalTimelineMs = maxOf(playback.totalDurationMs, 10_000L) + 4_000L
-    val canvasWidthDp = ((totalTimelineMs / 1000f) * dpPerSec).dp.coerceAtLeast(360.dp)
+    val totalTimelineMs = maxOf(playback.totalDurationMs + 3_000L, 12_000L) + 4_000L
+    val canvasWidthDp = ((totalTimelineMs / 1000f) * dpPerSec).dp.coerceAtLeast(380.dp)
     val playheadOffsetDp = ((playback.positionMs / 1000f) * dpPerSec).dp
 
     val overlays = remember(trackItems) { trackItems.filter { it.trackType == TrackType.OVERLAY.id } }
     val texts = remember(trackItems) { trackItems.filter { it.trackType == TrackType.TEXT.id } }
     val stickers = remember(trackItems) { trackItems.filter { it.trackType == TrackType.STICKER.id } }
     val audios = remember(trackItems) { trackItems.filter { it.trackType == TrackType.AUDIO.id } }
+    val hasActiveFx = remember(clips) { clips.any { it.effectId != "none" || it.filterId != "none" } }
+    val showSecondaryRows = showAllSecondaryTracks || overlays.isNotEmpty() || texts.isNotEmpty() || stickers.isNotEmpty() || hasActiveFx
+    val playheadHeightDp = if (showSecondaryRows) 280.dp else 138.dp
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Timeline Utility Bar: Undo/Redo, Magnetic Snap, Zoom Controls
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = NavyCard,
-            border = BorderStroke(1.dp, NavyBorderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        // Compact CapCut Timecode & Timeline Utility Strip
+        if (useCapCutReferenceHeader) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onUndo,
-                        enabled = timelineState.canUndo,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("timeline_undo_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Undo,
-                            contentDescription = "Undo",
-                            tint = if (timelineState.canUndo) TextPrimary else TextMuted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onRedo,
-                        enabled = timelineState.canRedo,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("timeline_redo_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Redo,
-                            contentDescription = "Redo",
-                            tint = if (timelineState.canRedo) TextPrimary else TextMuted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.testTag("timeline_timecode_ratio"),
+                ) {
+                    Text(
+                        text = TimeFormatter.formatDuration(playback.positionMs),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "/ ${TimeFormatter.formatDuration(playback.totalDurationMs)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF7D88A1),
+                    )
+                }
 
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    // Magnetic Snap Pill
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (timelineState.magneticSnapEnabled) ProGoldContainer else NavySurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (timelineState.magneticSnapEnabled) ProGold.copy(alpha = 0.7f) else NavyBorderSubtle,
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onToggleMagnetic)
-                            .testTag("timeline_magnetic_toggle"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Link,
-                                contentDescription = "Magnetic timeline",
-                                tint = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = "MAG",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    // Quick +◆ Diamond Keyframe Toggle at Playhead
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                     Surface(
                         onClick = onToggleQuickKeyframe,
                         enabled = clips.isNotEmpty() || trackItems.isNotEmpty(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = ElectricBlueContainer,
-                        border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(7.dp),
+                        color = Color(0xFF151926),
+                        border = BorderStroke(1.dp, ProGold.copy(alpha = 0.55f)),
                         modifier = Modifier.testTag("timeline_quick_keyframe_button"),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = "+◆",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = ProGold,
-                            )
-                            Text(
-                                text = "KF",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary,
-                            )
-                        }
+                        Text(
+                            text = "+◆",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ProGold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        )
                     }
-                }
-
-                // Zoom Controls
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                    Surface(
+                        onClick = onToggleMagnetic,
+                        shape = RoundedCornerShape(7.dp),
+                        color = if (timelineState.magneticSnapEnabled) ProGoldContainer else Color(0xFF151926),
+                        border = BorderStroke(
+                            1.dp,
+                            if (timelineState.magneticSnapEnabled) ProGold.copy(alpha = 0.65f) else Color(0xFF232A3C),
+                        ),
+                        modifier = Modifier.testTag("timeline_magnetic_toggle"),
+                    ) {
+                        Text(
+                            text = "MAG",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                    }
+                    Surface(
+                        onClick = onToggleShowAllSecondaryTracks,
+                        shape = RoundedCornerShape(7.dp),
+                        color = if (showSecondaryRows) ElectricBlueContainer else Color(0xFF151926),
+                        border = BorderStroke(
+                            1.dp,
+                            if (showSecondaryRows) ElectricCyan.copy(alpha = 0.65f) else Color(0xFF232A3C),
+                        ),
+                        modifier = Modifier.testTag("timeline_layers_toggle"),
+                    ) {
+                        Text(
+                            text = if (showSecondaryRows) "Layers ✓" else "Layers",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showSecondaryRows) ElectricCyan else TextSecondary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        )
+                    }
                     IconButton(
                         onClick = onZoomOut,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(28.dp)
                             .testTag("timeline_zoom_out"),
                     ) {
-                        Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out timeline", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out timeline", tint = TextSecondary, modifier = Modifier.size(16.dp))
                     }
-                    Text(
-                        text = "${((dpPerSec / 56f) * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ElectricBlueBright,
-                    )
                     IconButton(
                         onClick = onZoomIn,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(28.dp)
                             .testTag("timeline_zoom_in"),
                     ) {
-                        Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        } else {
+            // Legacy Timeline Utility Bar
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = NavyCard,
+                border = BorderStroke(1.dp, NavyBorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onUndo,
+                            enabled = timelineState.canUndo,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("timeline_undo_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = "Undo",
+                                tint = if (timelineState.canUndo) TextPrimary else TextMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onRedo,
+                            enabled = timelineState.canRedo,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("timeline_redo_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Redo,
+                                contentDescription = "Redo",
+                                tint = if (timelineState.canRedo) TextPrimary else TextMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (timelineState.magneticSnapEnabled) ProGoldContainer else NavySurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (timelineState.magneticSnapEnabled) ProGold.copy(alpha = 0.7f) else NavyBorderSubtle,
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onToggleMagnetic)
+                                .testTag("timeline_magnetic_toggle"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = "Magnetic timeline",
+                                    tint = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "MAG",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (timelineState.magneticSnapEnabled) ProGold else TextMuted,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Surface(
+                            onClick = onToggleQuickKeyframe,
+                            enabled = clips.isNotEmpty() || trackItems.isNotEmpty(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = ElectricBlueContainer,
+                            border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
+                            modifier = Modifier.testTag("timeline_quick_keyframe_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = "+◆",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = ProGold,
+                                )
+                                Text(
+                                    text = "KF",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = onZoomOut,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("timeline_zoom_out"),
+                        ) {
+                            Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out timeline", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                        }
+                        Text(
+                            text = "${((dpPerSec / 56f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricBlueBright,
+                        )
+                        IconButton(
+                            onClick = onZoomIn,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("timeline_zoom_in"),
+                        ) {
+                            Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", tint = TextSecondary, modifier = Modifier.size(19.dp))
+                        }
                     }
                 }
             }
         }
 
-        // Multi-Track Scrollable Timeline Canvas
+        // CapCut Dark Multi-Track Scrollable Timeline Canvas
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = NavyDeep,
-            border = BorderStroke(1.dp, NavyBorder),
+            shape = RoundedCornerShape(14.dp),
+            color = CAPCUT_TIMELINE_BG,
+            border = BorderStroke(1.dp, Color(0xFF1A1F2E)),
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(Unit) {
@@ -351,40 +470,141 @@ fun MultiTrackTimelineSection(
                 .testTag("multi_track_timeline_surface"),
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                // Sticky Left Track Header Column
+                // Sticky CapCut Left Action Column: Mute clip audio + Cover + Track headers
                 Column(
                     modifier = Modifier
                         .width(TRACK_LABEL_WIDTH)
-                        .background(NavySurface)
-                        .padding(bottom = 10.dp),
+                        .background(CAPCUT_LEFT_COL_BG)
+                        .padding(bottom = 8.dp),
                 ) {
                     // Ruler corner spacer
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(28.dp),
+                            .height(26.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("TIME", fontSize = 8.sp, color = TextMuted, fontWeight = FontWeight.Bold)
+                        Text("TRACK", fontSize = 7.sp, color = Color(0xFF66718B), fontWeight = FontWeight.Bold)
                     }
-                    TrackHeaderCell(
-                        label = "V1",
-                        color = ElectricBlueBright,
-                        height = 58.dp,
-                        statusTag = timelineState.trackControls[com.example.data.model.EditorTrackLane.VIDEO]?.let {
-                            when {
-                                it.isLocked -> "L"
-                                it.isHidden -> "H"
-                                it.isMuted -> "M"
-                                else -> null
+
+                    // CapCut Left Action Cell aligned with V1 Filmstrip: Mute clip audio + Cover
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(68.dp)
+                            .border(0.5.dp, Color(0xFF1A1F2E))
+                            .padding(horizontal = 3.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Mute clip audio control
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (isClipAudioMuted) StatusCrimson.copy(alpha = 0.16f) else Color(0xFF151924))
+                                .clickable(onClick = onToggleMuteClipAudio)
+                                .padding(horizontal = 1.dp, vertical = 2.dp)
+                                .testTag("timeline_mute_clip_audio_btn"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isClipAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = "Mute clip audio",
+                                tint = if (isClipAudioMuted) StatusCrimson else Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Mute\naudio",
+                                fontSize = 7.sp,
+                                lineHeight = 8.sp,
+                                textAlign = TextAlign.Center,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isClipAudioMuted) StatusCrimson else Color(0xFFC0C9DF),
+                                maxLines = 2,
+                            )
+                        }
+
+                        // Cover thumbnail / picker control
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0xFF171C29))
+                                .border(1.dp, Color(0xFF2B354D), RoundedCornerShape(7.dp))
+                                .clickable(onClick = onOpenCoverPicker)
+                                .testTag("timeline_cover_btn"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val coverUri = projectThumbnailUri ?: clips.firstOrNull()?.uri
+                            if (!coverUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = Uri.parse(coverUri),
+                                    contentDescription = "Video Cover",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.38f)),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Image,
+                                    contentDescription = "Cover",
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(15.dp),
+                                )
                             }
-                        },
-                    )
-                    TrackHeaderCell("OVL", ElectricCyan, 36.dp)
-                    TrackHeaderCell("TXT", ProGold, 36.dp)
-                    TrackHeaderCell("STK", StatusTeal, 36.dp)
-                    TrackHeaderCell("AUD", StatusViolet, 40.dp)
-                    TrackHeaderCell("FX", Color(0xFFFF6B9E), 34.dp)
+                            Text(
+                                text = "Cover",
+                                fontSize = 7.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 3.dp),
+                            )
+                        }
+                    }
+
+                    // Audio / Sound Collection left header cell
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .border(0.5.dp, Color(0xFF1A1F2E))
+                            .clickable(onClick = onAddAudio),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = "Audio track",
+                                tint = CAPCUT_SOUND_ACCENT,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Audio",
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9AA5BE),
+                            )
+                        }
+                    }
+
+                    if (showSecondaryRows) {
+                        TrackHeaderCell("OVL", ElectricCyan, 36.dp)
+                        TrackHeaderCell("TXT", ProGold, 36.dp)
+                        TrackHeaderCell("STK", StatusTeal, 36.dp)
+                        TrackHeaderCell("FX", Color(0xFFFF6B9E), 34.dp)
+                    }
                 }
 
                 // Horizontally Scrollable Ruler + Tracks + Playhead Overlay
@@ -402,7 +622,7 @@ fun MultiTrackTimelineSection(
                             onSeek = onSeek,
                         )
 
-                        // Track 1: Main Video Track with Clips, Trim Handles & Transition Connectors
+                        // Track 1: Main Video Filmstrip Track with Clips, 3s Locked Outro & + Button
                         MainVideoTrackRow(
                             clips = clips,
                             dpPerSecond = dpPerSec,
@@ -415,57 +635,12 @@ fun MultiTrackTimelineSection(
                             onQuickAddMedia = onQuickAddMedia,
                         )
 
-                        // Track 2: Overlay Track
-                        SecondaryTrackRow(
-                            items = overlays,
-                            trackType = TrackType.OVERLAY,
-                            accentColor = ElectricCyan,
-                            rowHeight = 36.dp,
-                            dpPerSecond = dpPerSec,
-                            pxPerMs = pxPerMs,
-                            selection = timelineState.selection,
-                            onSelect = onSelectTrackItem,
-                            onMove = onMoveTrackItem,
-                            onTrim = onTrimTrackItem,
-                            onQuickAdd = onAddOverlay,
-                        )
-
-                        // Track 3: Text Track
-                        SecondaryTrackRow(
-                            items = texts,
-                            trackType = TrackType.TEXT,
-                            accentColor = ProGold,
-                            rowHeight = 36.dp,
-                            dpPerSecond = dpPerSec,
-                            pxPerMs = pxPerMs,
-                            selection = timelineState.selection,
-                            onSelect = onSelectTrackItem,
-                            onMove = onMoveTrackItem,
-                            onTrim = onTrimTrackItem,
-                            onQuickAdd = onAddText,
-                        )
-
-                        // Track 4: Sticker Track
-                        SecondaryTrackRow(
-                            items = stickers,
-                            trackType = TrackType.STICKER,
-                            accentColor = StatusTeal,
-                            rowHeight = 36.dp,
-                            dpPerSecond = dpPerSec,
-                            pxPerMs = pxPerMs,
-                            selection = timelineState.selection,
-                            onSelect = onSelectTrackItem,
-                            onMove = onMoveTrackItem,
-                            onTrim = onTrimTrackItem,
-                            onQuickAdd = onAddSticker,
-                        )
-
-                        // Track 5: Audio Track with Waveform Bars
+                        // Track 2 (Primary CapCut Row): Audio Waveform / Sound Collection Track
                         SecondaryTrackRow(
                             items = audios,
                             trackType = TrackType.AUDIO,
-                            accentColor = StatusViolet,
-                            rowHeight = 40.dp,
+                            accentColor = CAPCUT_SOUND_ACCENT,
+                            rowHeight = 44.dp,
                             dpPerSecond = dpPerSec,
                             pxPerMs = pxPerMs,
                             selection = timelineState.selection,
@@ -476,13 +651,60 @@ fun MultiTrackTimelineSection(
                             showWaveform = true,
                         )
 
-                        // Track 6: Effects & Filters Track
-                        EffectsTrackRow(
-                            clips = clips,
-                            dpPerSecond = dpPerSec,
-                            onOpenEffects = onOpenEffectsSheet,
-                            onOpenFilters = onOpenFiltersSheet,
-                        )
+                        if (showSecondaryRows) {
+                            // Track 3: Overlay Track
+                            SecondaryTrackRow(
+                                items = overlays,
+                                trackType = TrackType.OVERLAY,
+                                accentColor = ElectricCyan,
+                                rowHeight = 36.dp,
+                                dpPerSecond = dpPerSec,
+                                pxPerMs = pxPerMs,
+                                selection = timelineState.selection,
+                                onSelect = onSelectTrackItem,
+                                onMove = onMoveTrackItem,
+                                onTrim = onTrimTrackItem,
+                                onQuickAdd = onAddOverlay,
+                            )
+
+                            // Track 4: Text Track
+                            SecondaryTrackRow(
+                                items = texts,
+                                trackType = TrackType.TEXT,
+                                accentColor = ProGold,
+                                rowHeight = 36.dp,
+                                dpPerSecond = dpPerSec,
+                                pxPerMs = pxPerMs,
+                                selection = timelineState.selection,
+                                onSelect = onSelectTrackItem,
+                                onMove = onMoveTrackItem,
+                                onTrim = onTrimTrackItem,
+                                onQuickAdd = onAddText,
+                            )
+
+                            // Track 5: Sticker Track
+                            SecondaryTrackRow(
+                                items = stickers,
+                                trackType = TrackType.STICKER,
+                                accentColor = StatusTeal,
+                                rowHeight = 36.dp,
+                                dpPerSecond = dpPerSec,
+                                pxPerMs = pxPerMs,
+                                selection = timelineState.selection,
+                                onSelect = onSelectTrackItem,
+                                onMove = onMoveTrackItem,
+                                onTrim = onTrimTrackItem,
+                                onQuickAdd = onAddSticker,
+                            )
+
+                            // Track 6: Effects & Filters Track
+                            EffectsTrackRow(
+                                clips = clips,
+                                dpPerSecond = dpPerSec,
+                                onOpenEffects = onOpenEffectsSheet,
+                                onOpenFilters = onOpenFiltersSheet,
+                            )
+                        }
                     }
 
                     // Gold Magnetic Snap Guide Line
@@ -492,26 +714,25 @@ fun MultiTrackTimelineSection(
                             modifier = Modifier
                                 .offset(x = snapX)
                                 .width(2.dp)
-                                .height(268.dp)
+                                .height(playheadHeightDp)
                                 .background(ProGold.copy(alpha = 0.85f))
                         )
                     }
 
-                    // Vertical Playhead Scrubber Indicator spanning all 6 lanes
+                    // Crisp White Vertical Playhead Scrubber Indicator
                     Box(
                         modifier = Modifier
                             .offset(x = playheadOffsetDp - 1.dp)
                             .width(2.dp)
-                            .height(268.dp)
+                            .height(playheadHeightDp)
                             .background(Color.White),
                     )
                     Box(
                         modifier = Modifier
-                            .offset(x = playheadOffsetDp - 6.dp, y = 2.dp)
-                            .size(12.dp)
+                            .offset(x = playheadOffsetDp - 5.dp, y = 2.dp)
+                            .size(10.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(ElectricCyan)
-                            .border(1.dp, Color.White, RoundedCornerShape(3.dp)),
+                            .background(Color.White),
                     )
                 }
             }
@@ -848,7 +1069,7 @@ fun MultiTrackTimelineSection(
                 val hasAudioTarget = clips.isNotEmpty() || audios.isNotEmpty()
                 TimelineActionChip(
                     label = "Audio Mix",
-                    icon = Icons.Rounded.VolumeUp,
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
                     tint = StatusViolet,
                     enabled = hasAudioTarget,
                     onClick = onOpenAudioMixSheet,
@@ -1022,8 +1243,8 @@ private fun TimelineRuler(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
-            .background(NavySurface)
+            .height(26.dp)
+            .background(CAPCUT_LEFT_COL_BG)
             .pointerInput(pxPerSec) {
                 detectTapGestures { offset ->
                     val ms = ((offset.x / pxPerSec) * 1000f).toLong().coerceAtLeast(0L)
@@ -1077,36 +1298,44 @@ private fun MainVideoTrackRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .background(NavyVoid.copy(alpha = 0.65f))
-            .border(0.5.dp, NavyBorderSubtle),
+            .height(68.dp)
+            .background(CAPCUT_TIMELINE_BG)
+            .border(0.5.dp, Color(0xFF1A1F2E)),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (clips.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = ElectricBlueContainer,
-                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .padding(horizontal = 10.dp)
-                    .clickable(onClick = onQuickAddMedia),
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White,
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 36.dp)
+                        .clickable(onClick = onQuickAddMedia)
+                        .testTag("timeline_v1_add_clip"),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(16.dp))
-                    Text("Add videos or photos to V1 track", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add clip", tint = Color(0xFF0A0C12), modifier = Modifier.size(22.dp))
+                    }
                 }
+                Text(
+                    text = "Tap + to add video or photo clip",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF8C97B0),
+                    modifier = Modifier.clickable(onClick = onQuickAddMedia),
+                )
             }
         } else {
             var cursorMs = 0L
             clips.forEachIndexed { index, clip ->
                 val clipStartDp = ((cursorMs / 1000f) * dpPerSecond).dp
-                val clipWidthDp = ((clip.durationMs / 1000f) * dpPerSecond).dp.coerceAtLeast(38.dp)
+                val clipWidthDp = ((clip.durationMs / 1000f) * dpPerSecond).dp.coerceAtLeast(44.dp)
                 val isSelected = selection is TimelineSelection.MainClip && selection.clipId == clip.id
                 val hasCrop = clip.cropLeft > 0.01f || clip.cropTop > 0.01f || clip.cropRight < 0.99f || clip.cropBottom < 0.99f
+                val filmstripFrames = (clipWidthDp.value / 48f).toInt().coerceIn(1, 10)
 
                 var dragReorderDeltaPx by remember(clip.id) { mutableFloatStateOf(0f) }
 
@@ -1114,14 +1343,14 @@ private fun MainVideoTrackRow(
                     modifier = Modifier
                         .offset(x = clipStartDp)
                         .width(clipWidthDp)
-                        .height(50.dp)
+                        .height(58.dp)
                         .padding(horizontal = 1.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(NavyCard)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF141822))
                         .border(
                             width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) ProGold else ElectricBlue.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) Color.White else Color(0xFF2D374E),
+                            shape = RoundedCornerShape(8.dp),
                         )
                         .clickable { onSelectClip(clip.id) }
                         .pointerInput(clip.id, index, clips.size) {
@@ -1143,16 +1372,28 @@ private fun MainVideoTrackRow(
                         }
                         .testTag("timeline_clip_${clip.id}"),
                 ) {
-                    AsyncImage(
-                        model = Uri.parse(clip.uri),
-                        contentDescription = clip.displayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    // Multi-frame CapCut Filmstrip Thumbnails
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        repeat(filmstripFrames) { frameIdx ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .border(0.5.dp, Color.Black.copy(alpha = 0.28f)),
+                            ) {
+                                AsyncImage(
+                                    model = Uri.parse(clip.uri),
+                                    contentDescription = if (frameIdx == 0) clip.displayName else null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(NavyVoid.copy(alpha = 0.35f))
+                            .background(Color.Black.copy(alpha = 0.24f)),
                     )
 
                     Row(
@@ -1324,20 +1565,73 @@ private fun MainVideoTrackRow(
                 cursorMs += clip.durationMs
             }
 
-            // End-cap Quick Import + Button
-            val endOffsetDp = ((cursorMs / 1000f) * dpPerSecond).dp + 8.dp
+            // Mandatory Locked 3s Branded Outro End-Cap Clip ("NCC PRO · ARIF SKP")
+            val outroStartDp = ((cursorMs / 1000f) * dpPerSecond).dp + 2.dp
+            val outroWidthDp = (3.0f * dpPerSecond).dp.coerceIn(72.dp, 130.dp)
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = NavyCard,
-                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF121827),
+                border = BorderStroke(1.dp, ProGold.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .offset(x = outroStartDp)
+                    .width(outroWidthDp)
+                    .height(58.dp)
+                    .testTag("timeline_outro_3s_clip"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Mandatory 3s outro",
+                            tint = ProGold,
+                            modifier = Modifier.size(10.dp),
+                        )
+                        Text(
+                            text = "NCC PRO",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ProGold,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = "ARIF SKP · 3s Outro",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFD2DBEE),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // Signature CapCut Crisp White + Add Clip Button right next to the filmstrip
+            val endOffsetDp = outroStartDp + outroWidthDp + 8.dp
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.White,
                 modifier = Modifier
                     .offset(x = endOffsetDp)
-                    .size(width = 42.dp, height = 46.dp)
+                    .size(width = 34.dp, height = 34.dp)
                     .clickable(onClick = onQuickAddMedia)
                     .testTag("timeline_v1_add_clip"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add clip", tint = ElectricBlueBright, modifier = Modifier.size(20.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Add clip",
+                        tint = Color(0xFF0A0C12),
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -1363,19 +1657,79 @@ private fun SecondaryTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(rowHeight)
-            .background(NavyDeep)
-            .border(0.5.dp, NavyBorderSubtle),
+            .background(CAPCUT_TIMELINE_BG)
+            .border(0.5.dp, Color(0xFF1A1F2E)),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (items.isEmpty()) {
-            Text(
-                text = "+ Tap to add ${trackType.label} layer",
-                fontSize = 10.sp,
-                color = TextMuted,
-                modifier = Modifier
-                    .padding(start = 10.dp)
-                    .clickable(onClick = onQuickAdd),
-            )
+            if (trackType == TrackType.AUDIO) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = CAPCUT_SOUND_BAR_BG,
+                    border = BorderStroke(1.dp, CAPCUT_SOUND_ACCENT.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .width(230.dp)
+                        .height(rowHeight - 8.dp)
+                        .clickable(onClick = onQuickAdd)
+                        .testTag("timeline_sound_collection_row"),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Subtle CapCut waveform motif inside the Sound collection bar
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val bars = 36
+                            val step = size.width / bars
+                            for (i in 0 until bars) {
+                                val amp = 0.18f + (((i * 29 + 11) % 58) / 100f)
+                                val h = size.height * amp
+                                drawLine(
+                                    color = CAPCUT_SOUND_ACCENT.copy(alpha = 0.24f),
+                                    start = Offset(i * step + 3f, (size.height - h) / 2f),
+                                    end = Offset(i * step + 3f, (size.height + h) / 2f),
+                                    strokeWidth = 2f,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = "Sound collection",
+                                tint = CAPCUT_SOUND_ACCENT,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Sound collection",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "+ Add audio",
+                                fontSize = 10.sp,
+                                color = CAPCUT_SOUND_ACCENT,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "+ Tap to add ${trackType.label} layer",
+                    fontSize = 10.sp,
+                    color = TextMuted,
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .clickable(onClick = onQuickAdd),
+                )
+            }
         } else {
             items.forEach { item ->
                 val isSelected = selection is TimelineSelection.TrackItem && selection.itemId == item.id

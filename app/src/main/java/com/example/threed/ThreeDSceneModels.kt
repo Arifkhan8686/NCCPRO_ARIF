@@ -122,7 +122,7 @@ enum class ThreeDEnvironmentPreset(
 }
 
 // -----------------------------------------------------------------------------
-// PHASE 7: 3D OBJECT EDITOR TYPES (11 True 3D Object & Prop Builders)
+// PHASE 6 & 7: 3D OBJECTS & PROPS LIBRARY (22 True 3D Object & Prop Builders)
 // -----------------------------------------------------------------------------
 
 enum class ThreeDObjectType(
@@ -141,7 +141,18 @@ enum class ThreeDObjectType(
     VEHICLE("vehicle", "Vehicle", 0xFFEF4444L, 0xFFE2E8F0L),
     TREE("tree", "Tree", 0xFF2E7D32L, 0xFF6D4C41L),
     BUILDING("building", "Building", 0xFF334155L, 0xFFF5C542L),
-    CARTOON_PROP("cartoon_prop", "Cartoon Prop", 0xFFA855F7L, 0xFFF5C542L);
+    CARTOON_PROP("cartoon_prop", "Cartoon Prop", 0xFFA855F7L, 0xFFF5C542L),
+    CHAIR("chair", "Chair", 0xFF9A5B32L, 0xFFF5C542L),
+    TABLE("table", "Table", 0xFF7C4D2BL, 0xFFCBD5E1L),
+    HOUSE("house", "House", 0xFFF3E2C6L, 0xFFC84B31L),
+    CAR("car", "Car", 0xFF2563EBL, 0xFFF5C542L),
+    BIKE("bike", "Bike", 0xFFEF4444L, 0xFF38BDF8L),
+    PHONE("phone", "Phone", 0xFF1E293BL, 0xFF00E5FFL),
+    LAPTOP("laptop", "Laptop", 0xFF334155L, 0xFF38BDF8L),
+    BALL("ball", "Ball", 0xFFF59E0BL, 0xFFFFFFFFL),
+    DOOR("door", "Door", 0xFF784421L, 0xFFF5C542L),
+    WINDOW("window", "Window", 0xFF64748BL, 0xFFBAE6FDL),
+    ROAD("road", "Road", 0xFF2D3748L, 0xFFF5C542L);
 
     companion object {
         fun fromId(id: String?): ThreeDObjectType =
@@ -302,6 +313,42 @@ data class ThreeDLightingConfig(
                 brightness = 1.0f,
                 shadowsEnabled = true,
                 shadowOpacity = 0.62f,
+            )
+            ThreeDLightingPreset.STUDIO -> ThreeDLightingConfig(
+                directionalEnabled = true,
+                directionalIntensity = 0.88f,
+                directionalColorArgb = 0xFFFAFCFFL,
+                pointLightEnabled = true,
+                pointLightIntensity = 0.62f,
+                pointLightColorArgb = 0xFF38BDF8L,
+                pointLightPosX = -2.2f,
+                pointLightPosY = 2.6f,
+                pointLightPosZ = 2.0f,
+                spotLightEnabled = true,
+                spotLightIntensity = 0.55f,
+                spotLightColorArgb = 0xFFF5C542L,
+                ambientIntensity = 0.48f,
+                environmentLightStrength = 0.55f,
+                brightness = 1.06f,
+                shadowsEnabled = true,
+                shadowOpacity = 0.45f,
+            )
+            ThreeDLightingPreset.NIGHT -> ThreeDLightingConfig(
+                directionalEnabled = true,
+                directionalIntensity = 0.46f,
+                directionalColorArgb = 0xFF93C5FDL,
+                pointLightEnabled = true,
+                pointLightIntensity = 0.78f,
+                pointLightColorArgb = 0xFF38BDF8L,
+                pointLightPosX = 1.6f,
+                pointLightPosY = 2.2f,
+                pointLightPosZ = 1.8f,
+                spotLightEnabled = false,
+                ambientIntensity = 0.18f,
+                environmentLightStrength = 0.30f,
+                brightness = 0.86f,
+                shadowsEnabled = true,
+                shadowOpacity = 0.76f,
             )
         }
 

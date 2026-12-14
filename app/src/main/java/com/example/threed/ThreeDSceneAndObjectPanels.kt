@@ -80,7 +80,55 @@ internal fun ThreeDSceneBuilderPanel(
     onClearBackgroundImage: () -> Unit,
     onImportGltf: () -> Unit,
     onSelectDuration: (Long) -> Unit,
+    onRequestRenameScene: () -> Unit = {},
+    onDuplicateScene: () -> Unit = {},
 ) {
+    // PHASE 10: Scene Management Card (Rename & Duplicate Scene)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = NavySurface,
+        border = BorderStroke(1.dp, NavyBorderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Active 3D Scene", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Text(
+                        text = sceneConfig.sceneName.ifBlank { "3D Scene 1" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ProGold,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("threed_scene_name_label"),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ObjectActionChip(
+                        label = "Rename",
+                        icon = Icons.Rounded.Edit,
+                        tint = ElectricCyan,
+                        tag = "threed_scene_rename_btn",
+                        onClick = onRequestRenameScene,
+                    )
+                    ObjectActionChip(
+                        label = "Duplicate",
+                        icon = Icons.Rounded.ContentCopy,
+                        tint = ProGold,
+                        tag = "threed_scene_duplicate_btn",
+                        onClick = onDuplicateScene,
+                    )
+                }
+            }
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -261,9 +309,9 @@ internal fun ThreeDObjectEditorPanel(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Text("Add Real 3D Objects & Props", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+    Text("3D Objects & Props Library (22 Real Models)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
     Text(
-        text = "Tap any 3D primitive, extruded 3D text, or prop to spawn it on stage",
+        text = "Chair, Table, House, Tree, Car, Bike, Phone, Laptop, Ball, Door, Window, Road, Primitives & .GLB/.GLTF",
         style = MaterialTheme.typography.labelSmall,
         color = TextMuted,
     )

@@ -308,6 +308,111 @@ internal object ThreeDEnvironmentAndObjectBuilder {
             ThreeDObjectType.CUSTOM_MODEL -> {
                 addBox(raw, Vec3(0f, 0.60f, 0f), Vec3(1.05f, 1.05f, 1.05f), primary, metallic = 0.45f, roughness = 0.30f)
             }
+            ThreeDObjectType.CHAIR -> {
+                // 3D Wooden Studio Chair (4 legs, seat cushion, vertical backrest slats)
+                val darkWood = Color.rgb(92, 56, 32)
+                for (lx in listOf(-0.34f, 0.34f)) {
+                    for (lz in listOf(-0.32f, 0.32f)) {
+                        addCylinder(raw, Vec3(lx, 0.26f, lz), 0.042f, 0.036f, 0.52f, 6, darkWood, roughness = 0.72f)
+                    }
+                }
+                addBox(raw, Vec3(0f, 0.56f, 0f), Vec3(0.84f, 0.12f, 0.80f), primary, roughness = 0.68f)
+                addBox(raw, Vec3(0f, 0.63f, 0f), Vec3(0.76f, 0.06f, 0.72f), accent, roughness = 0.78f)
+                addBox(raw, Vec3(-0.34f, 1.02f, -0.35f), Vec3(0.09f, 0.84f, 0.09f), darkWood)
+                addBox(raw, Vec3(0.34f, 1.02f, -0.35f), Vec3(0.09f, 0.84f, 0.09f), darkWood)
+                addBox(raw, Vec3(0f, 1.32f, -0.35f), Vec3(0.78f, 0.22f, 0.09f), primary)
+                addBox(raw, Vec3(0f, 0.96f, -0.35f), Vec3(0.62f, 0.14f, 0.07f), primary)
+            }
+            ThreeDObjectType.TABLE -> {
+                // 3D Dining / Studio Table
+                addBox(raw, Vec3(0f, 0.84f, 0f), Vec3(1.80f, 0.12f, 1.08f), primary, roughness = 0.58f)
+                addBox(raw, Vec3(0f, 0.75f, 0f), Vec3(1.62f, 0.08f, 0.92f), accent, metallic = 0.35f)
+                for (lx in listOf(-0.76f, 0.76f)) {
+                    for (lz in listOf(-0.42f, 0.42f)) {
+                        addCylinder(raw, Vec3(lx, 0.39f, lz), 0.05f, 0.045f, 0.78f, 7, accent, metallic = 0.45f)
+                    }
+                }
+            }
+            ThreeDObjectType.HOUSE -> {
+                buildCottage(raw, Vec3(0f, 0f, 0f), wallCol = primary, roofCol = accent, scale = 1.15f)
+                addBox(raw, Vec3(0.45f, 2.35f, -0.25f), Vec3(0.28f, 0.65f, 0.28f), Color.rgb(120, 62, 48))
+            }
+            ThreeDObjectType.CAR -> {
+                // 3D Sport Sedan Car
+                addBox(raw, Vec3(0f, 0.44f, 0f), Vec3(1.24f, 0.42f, 2.20f), primary, metallic = 0.62f, roughness = 0.20f)
+                addBox(raw, Vec3(0f, 0.82f, -0.06f), Vec3(1.04f, 0.40f, 1.12f), primary, metallic = 0.62f, roughness = 0.20f)
+                addBox(raw, Vec3(0f, 0.82f, 0.52f), Vec3(0.92f, 0.30f, 0.06f), Color.rgb(168, 224, 255), metallic = 0.72f, roughness = 0.12f)
+                addBox(raw, Vec3(0f, 0.82f, -0.63f), Vec3(0.92f, 0.28f, 0.06f), Color.rgb(148, 200, 240), metallic = 0.70f, roughness = 0.14f)
+                addBox(raw, Vec3(-0.40f, 0.48f, 1.12f), Vec3(0.24f, 0.13f, 0.05f), accent, emissive = 0.75f)
+                addBox(raw, Vec3(0.40f, 0.48f, 1.12f), Vec3(0.24f, 0.13f, 0.05f), accent, emissive = 0.75f)
+                addBox(raw, Vec3(-0.40f, 0.48f, -1.12f), Vec3(0.24f, 0.12f, 0.05f), Color.rgb(239, 68, 68), emissive = 0.55f)
+                addBox(raw, Vec3(0.40f, 0.48f, -1.12f), Vec3(0.24f, 0.12f, 0.05f), Color.rgb(239, 68, 68), emissive = 0.55f)
+                val tire = Color.rgb(20, 24, 34)
+                for (wx in listOf(-0.65f, 0.65f)) {
+                    for (wz in listOf(-0.64f, 0.64f)) {
+                        addCylinder(raw, Vec3(wx, 0.24f, wz), 0.24f, 0.24f, 0.20f, 9, tire, rotZ = 90f, roughness = 0.85f)
+                        addCylinder(raw, Vec3(wx * 1.03f, 0.24f, wz), 0.12f, 0.12f, 0.18f, 7, accent, rotZ = 90f, metallic = 0.80f)
+                    }
+                }
+            }
+            ThreeDObjectType.BIKE -> {
+                // 3D Stylized Motorcycle / Sport Bike
+                val tire = Color.rgb(22, 26, 36)
+                addCylinder(raw, Vec3(0f, 0.34f, -0.68f), 0.34f, 0.34f, 0.14f, 10, tire, rotZ = 90f, roughness = 0.82f)
+                addCylinder(raw, Vec3(0f, 0.34f, 0.68f), 0.34f, 0.34f, 0.14f, 10, tire, rotZ = 90f, roughness = 0.82f)
+                addBox(raw, Vec3(0f, 0.62f, 0f), Vec3(0.26f, 0.32f, 1.15f), primary, metallic = 0.55f, roughness = 0.25f)
+                addBox(raw, Vec3(0f, 0.84f, -0.22f), Vec3(0.28f, 0.12f, 0.56f), Color.rgb(28, 34, 48), roughness = 0.78f)
+                addCylinder(raw, Vec3(0f, 0.72f, 0.52f), 0.045f, 0.045f, 0.72f, 6, accent, rotX = -24f, metallic = 0.75f)
+                addBox(raw, Vec3(0f, 1.02f, 0.44f), Vec3(0.76f, 0.06f, 0.06f), accent, metallic = 0.75f)
+                addEllipsoid(raw, Vec3(0f, 0.90f, 0.64f), 0.11f, 0.11f, 0.11f, 4, 7, Color.rgb(254, 240, 178), emissive = 0.75f)
+            }
+            ThreeDObjectType.PHONE -> {
+                // 3D Smartphone with glowing screen & camera island
+                addBox(raw, Vec3(0f, 0.78f, 0f), Vec3(0.68f, 1.26f, 0.10f), primary, metallic = 0.68f, roughness = 0.20f)
+                addBox(raw, Vec3(0f, 0.78f, 0.055f), Vec3(0.60f, 1.14f, 0.02f), accent, metallic = 0.35f, roughness = 0.15f, emissive = 0.42f)
+                addBox(raw, Vec3(-0.18f, 1.14f, -0.065f), Vec3(0.22f, 0.26f, 0.04f), Color.rgb(15, 23, 42), metallic = 0.75f)
+            }
+            ThreeDObjectType.LAPTOP -> {
+                // 3D Studio Laptop (keyboard base + angled glowing lid)
+                addBox(raw, Vec3(0f, 0.08f, 0.14f), Vec3(1.36f, 0.08f, 0.92f), primary, metallic = 0.65f, roughness = 0.24f)
+                addBox(raw, Vec3(0f, 0.125f, 0.08f), Vec3(1.18f, 0.02f, 0.56f), Color.rgb(18, 24, 38), roughness = 0.70f)
+                addBox(raw, Vec3(0f, 0.54f, -0.36f), Vec3(1.36f, 0.86f, 0.06f), primary, rotX = -16f, metallic = 0.65f, roughness = 0.24f)
+                addBox(raw, Vec3(0f, 0.54f, -0.32f), Vec3(1.24f, 0.74f, 0.03f), accent, rotX = -16f, emissive = 0.45f)
+            }
+            ThreeDObjectType.BALL -> {
+                // 3D Striped Sports Ball
+                addEllipsoid(raw, Vec3(0f, 0.56f, 0f), 0.54f, 0.54f, 0.54f, 8, 12, primary, metallic = 0.22f, roughness = 0.36f)
+                addCylinder(raw, Vec3(0f, 0.56f, 0f), 0.555f, 0.555f, 0.11f, 12, accent, roughness = 0.38f)
+                addCylinder(raw, Vec3(0f, 0.56f, 0f), 0.555f, 0.555f, 0.11f, 12, accent, rotZ = 90f, roughness = 0.38f)
+            }
+            ThreeDObjectType.DOOR -> {
+                // 3D Architectural Door in Frame with Gold Handle
+                val frameCol = Color.rgb(66, 38, 22)
+                addBox(raw, Vec3(-0.62f, 1.05f, 0f), Vec3(0.12f, 2.10f, 0.18f), frameCol)
+                addBox(raw, Vec3(0.62f, 1.05f, 0f), Vec3(0.12f, 2.10f, 0.18f), frameCol)
+                addBox(raw, Vec3(0f, 2.12f, 0f), Vec3(1.36f, 0.14f, 0.18f), frameCol)
+                addBox(raw, Vec3(0f, 1.02f, 0f), Vec3(1.12f, 2.02f, 0.10f), primary, roughness = 0.68f)
+                addBox(raw, Vec3(0f, 1.48f, 0.06f), Vec3(0.76f, 0.62f, 0.03f), frameCol)
+                addBox(raw, Vec3(0f, 0.62f, 0.06f), Vec3(0.76f, 0.62f, 0.03f), frameCol)
+                addEllipsoid(raw, Vec3(0.42f, 0.98f, 0.09f), 0.065f, 0.065f, 0.065f, 4, 7, accent, metallic = 0.85f, roughness = 0.18f)
+            }
+            ThreeDObjectType.WINDOW -> {
+                // 3D Framed Window with Mullions & Reflective Sky Glass
+                addBox(raw, Vec3(0f, 1.25f, 0f), Vec3(1.56f, 1.36f, 0.14f), primary, roughness = 0.55f)
+                addBox(raw, Vec3(0f, 1.25f, 0.02f), Vec3(1.36f, 1.16f, 0.06f), accent, metallic = 0.60f, roughness = 0.14f, emissive = 0.34f)
+                addBox(raw, Vec3(0f, 1.25f, 0.06f), Vec3(0.08f, 1.18f, 0.06f), primary)
+                addBox(raw, Vec3(0f, 1.25f, 0.06f), Vec3(1.38f, 0.08f, 0.06f), primary)
+                addBox(raw, Vec3(0f, 0.54f, 0.08f), Vec3(1.70f, 0.10f, 0.24f), primary)
+            }
+            ThreeDObjectType.ROAD -> {
+                // 3D Modular Road Segment with Curbs & Dashed Yellow Center Line
+                addBox(raw, Vec3(0f, 0.04f, 0f), Vec3(2.80f, 0.08f, 4.40f), primary, roughness = 0.84f)
+                addBox(raw, Vec3(-1.44f, 0.09f, 0f), Vec3(0.18f, 0.14f, 4.40f), Color.rgb(156, 163, 175), roughness = 0.78f)
+                addBox(raw, Vec3(1.44f, 0.09f, 0f), Vec3(0.18f, 0.14f, 4.40f), Color.rgb(156, 163, 175), roughness = 0.78f)
+                for (z in listOf(-1.45f, 0f, 1.45f)) {
+                    addBox(raw, Vec3(0f, 0.088f, z), Vec3(0.14f, 0.02f, 0.82f), accent, emissive = 0.22f)
+                }
+            }
         }
 
         // Transform animated object vertices
@@ -351,6 +456,14 @@ internal object ThreeDEnvironmentAndObjectBuilder {
         }
         ThreeDActionPreset.TURN -> MotionOffset(rotY = (t * 90f) % 360f)
         ThreeDActionPreset.TALK -> MotionOffset(y = abs(sin(t * 8.0f)) * 0.06f, rotX = sin(t * 5.0f) * 5f)
+        ThreeDActionPreset.SIT -> MotionOffset(y = -0.18f)
+        ThreeDActionPreset.STAND -> MotionOffset()
+        ThreeDActionPreset.LAUGH -> MotionOffset(y = abs(sin(t * 13f)) * 0.12f, rotZ = sin(t * 10f) * 6f)
+        ThreeDActionPreset.CRY -> MotionOffset(y = sin(t * 8f) * 0.03f, rotZ = 6f)
+        ThreeDActionPreset.ANGRY -> MotionOffset(x = sin(t * 22f) * 0.04f, rotX = 8f)
+        ThreeDActionPreset.HAPPY -> MotionOffset(y = abs(sin(t * 6.4f)) * 0.24f, rotY = sin(t * 4f) * 18f)
+        ThreeDActionPreset.SAD -> MotionOffset(y = -0.05f, rotZ = 8f)
+        ThreeDActionPreset.CUSTOM -> MotionOffset(y = sin(t * 4.2f) * 0.10f, rotY = sin(t * 2.4f) * 22f)
     }
 
     // -------------------------------------------------------------------------

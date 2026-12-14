@@ -22,12 +22,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -253,6 +253,34 @@ internal fun ThreeDCharacterCreatorPanel(
         onValueChange = { v -> onUpdateConfig { it.copy(proportions = it.proportions.copy(torsoWidthScale = v).clamped()) } },
     )
     ProportionSliderRow(
+        label = "Arm Length",
+        value = prop.armLengthScale,
+        range = 0.60f..1.55f,
+        tag = "threed_prop_arm",
+        onValueChange = { v -> onUpdateConfig { it.copy(proportions = it.proportions.copy(armLengthScale = v).clamped()) } },
+    )
+    ProportionSliderRow(
+        label = "Leg Length",
+        value = prop.legLengthScale,
+        range = 0.60f..1.55f,
+        tag = "threed_prop_leg",
+        onValueChange = { v -> onUpdateConfig { it.copy(proportions = it.proportions.copy(legLengthScale = v).clamped()) } },
+    )
+    ProportionSliderRow(
+        label = "Hand Size",
+        value = prop.handSizeScale,
+        range = 0.60f..1.65f,
+        tag = "threed_prop_hand",
+        onValueChange = { v -> onUpdateConfig { it.copy(proportions = it.proportions.copy(handSizeScale = v).clamped()) } },
+    )
+    ProportionSliderRow(
+        label = "Foot Size",
+        value = prop.footSizeScale,
+        range = 0.60f..1.65f,
+        tag = "threed_prop_foot",
+        onValueChange = { v -> onUpdateConfig { it.copy(proportions = it.proportions.copy(footSizeScale = v).clamped()) } },
+    )
+    ProportionSliderRow(
         label = "Scale",
         value = prop.characterScale,
         range = 0.50f..2.00f,
@@ -273,6 +301,7 @@ internal fun ThreeDFacialExpressionsPanel(
     activeLocalMs: Long,
     onSelectExpression: (ThreeDFacialExpression) -> Unit,
     onIntensityChange: (Float) -> Unit,
+    onUpdateEyeLook: (Float, Float) -> Unit = { _, _ -> },
     onAddExpressionKeyframe: () -> Unit,
     onJumpToTime: (Long) -> Unit,
     onDeleteExpressionKeyframe: (Long) -> Unit,
@@ -344,6 +373,49 @@ internal fun ThreeDFacialExpressionsPanel(
             ),
             modifier = Modifier.testTag("threed_expr_intensity_slider"),
         )
+    }
+
+    // PHASE 8: Interactive 3D Eye Movement (Gaze Direction)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = NavySurface,
+        border = BorderStroke(1.dp, NavyBorderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Eye Movement (3D Gaze)", style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
+                OutlinedButton(
+                    onClick = { onUpdateEyeLook(0f, 0f) },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, NavyBorder),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("threed_eye_look_reset"),
+                ) {
+                    Text("Center", fontSize = 10.sp, color = TextSecondary)
+                }
+            }
+            ThreeDAxisSliderRow(
+                label = "Look L/R",
+                value = cfg.eyeLookX,
+                range = -1f..1f,
+                tag = "threed_eye_look_x",
+                onChange = { x -> onUpdateEyeLook(x, cfg.eyeLookY) },
+            )
+            ThreeDAxisSliderRow(
+                label = "Look U/D",
+                value = cfg.eyeLookY,
+                range = -1f..1f,
+                tag = "threed_eye_look_y",
+                onChange = { y -> onUpdateEyeLook(cfg.eyeLookX, y) },
+            )
+        }
     }
 
     if (cfg.expressionKeyframes.isNotEmpty()) {
@@ -469,7 +541,7 @@ internal fun ThreeDLipSyncPanel(
                 .height(44.dp)
                 .testTag("threed_lipsync_silent_btn"),
         ) {
-            Icon(Icons.Rounded.VolumeOff, contentDescription = null, tint = if (!lip.talkingEnabled) ElectricCyan else TextSecondary, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Rounded.VolumeOff, contentDescription = null, tint = if (!lip.talkingEnabled) ElectricCyan else TextSecondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Silent", color = if (!lip.talkingEnabled) ElectricCyan else TextSecondary, fontWeight = FontWeight.SemiBold)
         }
@@ -507,6 +579,30 @@ internal fun ThreeDLipSyncPanel(
             onCheckedChange = { enabled -> onUpdateLipSync { it.copy(mouthFlapEnabled = enabled) } },
             colors = SwitchDefaults.colors(checkedThumbColor = ProGold, checkedTrackColor = ElectricBlueContainer),
             modifier = Modifier.testTag("threed_lipsync_flap_switch"),
+        )
+    }
+
+    // Audio Lip-Sync Alignment Offset (-500ms..+500ms)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Lip-Sync Alignment Offset", style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
+            Text(
+                text = "${if (lip.timingOffsetMs >= 0L) "+" else ""}${lip.timingOffsetMs} ms",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = ProGold,
+            )
+        }
+        Slider(
+            value = lip.timingOffsetMs.toFloat().coerceIn(-500f, 500f),
+            onValueChange = { v -> onUpdateLipSync { it.copy(timingOffsetMs = v.roundToInt().toLong()) } },
+            valueRange = -500f..500f,
+            colors = SliderDefaults.colors(
+                thumbColor = ProGold,
+                activeTrackColor = ElectricCyan,
+                inactiveTrackColor = NavySurface,
+            ),
+            modifier = Modifier.testTag("threed_lipsync_offset_slider"),
         )
     }
 

@@ -23,19 +23,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -100,17 +110,39 @@ internal fun ThreeDTimelinePanel(
     playheadMs: Long,
     isPlaying: Boolean,
     playbackSpeed: Float,
+    isLooping: Boolean = true,
+    isReversed: Boolean = false,
+    snapEnabled: Boolean = true,
+    hiddenTracks: Set<String> = emptySet(),
+    lockedTracks: Set<String> = emptySet(),
     onTogglePlay: () -> Unit,
     onStop: () -> Unit,
     onSeek: (Long) -> Unit,
     onStepFrame: (Int) -> Unit,
     onCycleSpeed: (Float) -> Unit,
+    onToggleLoop: () -> Unit = {},
+    onToggleReverse: () -> Unit = {},
+    onToggleSnap: () -> Unit = {},
+    onToggleTrackVisibility: (String) -> Unit = {},
+    onToggleTrackLock: (String) -> Unit = {},
+    onDragClipStart: (layerId: String, newStartMs: Long) -> Unit = { _, _ -> },
     onAddKeyframe: () -> Unit,
     onSelectLayer: (String) -> Unit,
     onDuplicateSelectedClip: () -> Unit,
     onUpdateClipTiming: (startMs: Long, durationMs: Long) -> Unit,
+    externalZoom: Float? = null,
+    onZoomChange: ((Float) -> Unit)? = null,
+    onSplitSelectedClip: (() -> Unit)? = null,
+    onDeleteSelectedClip: (() -> Unit)? = null,
+    canDeleteSelectedClip: Boolean = false,
 ) {
-    var timelineZoom by remember { mutableFloatStateOf(1.0f) }
+    var localTimelineZoom by remember { mutableFloatStateOf(1.0f) }
+    val timelineZoom = externalZoom ?: localTimelineZoom
+    val setZoom: (Float) -> Unit = { z ->
+        val clamped = z.coerceIn(0.5f, 4.0f)
+        localTimelineZoom = clamped
+        onZoomChange?.invoke(clamped)
+    }
     var tracksExpanded by remember { mutableStateOf(true) }
 
     val safeDuration = sceneDurationMs.coerceAtLeast(1_000L)
@@ -188,6 +220,54 @@ internal fun ThreeDTimelinePanel(
 
             Spacer(modifier = Modifier.weight(1f))
 
+            // Loop Toggle
+            IconButton(
+                onClick = onToggleLoop,
+                modifier = Modifier
+                    .size(32.dp)
+                    .background(if (isLooping) ElectricBlueContainer else NavySurface, CircleShape)
+                    .testTag("threed_loop_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Repeat,
+                    contentDescription = if (isLooping) "Disable loop playback" else "Enable loop playback",
+                    tint = if (isLooping) ProGold else TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+
+            // Reverse Toggle
+            IconButton(
+                onClick = onToggleReverse,
+                modifier = Modifier
+                    .size(32.dp)
+                    .background(if (isReversed) ElectricBlueContainer else NavySurface, CircleShape)
+                    .testTag("threed_reverse_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FastRewind,
+                    contentDescription = if (isReversed) "Forward playback" else "Reverse playback",
+                    tint = if (isReversed) ElectricCyan else TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+
+            // Timeline Snap Toggle
+            IconButton(
+                onClick = onToggleSnap,
+                modifier = Modifier
+                    .size(32.dp)
+                    .background(if (snapEnabled) ElectricBlueContainer else NavySurface, CircleShape)
+                    .testTag("threed_snap_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridOn,
+                    contentDescription = if (snapEnabled) "Disable timeline snap" else "Enable timeline snap",
+                    tint = if (snapEnabled) ElectricCyan else TextMuted,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+
             // Speed Cycle Button
             OutlinedButton(
                 onClick = {
@@ -197,32 +277,32 @@ internal fun ThreeDTimelinePanel(
                 },
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                 modifier = Modifier
-                    .height(34.dp)
+                    .height(32.dp)
                     .testTag("threed_speed_button"),
             ) {
-                Icon(Icons.Rounded.Speed, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(speedLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                Icon(Icons.Rounded.Speed, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(speedLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
             }
 
             // Zoom Out / In
             IconButton(
-                onClick = { timelineZoom = (timelineZoom - 0.5f).coerceIn(0.5f, 4.0f) },
+                onClick = { setZoom(timelineZoom - 0.5f) },
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(30.dp)
                     .testTag("threed_timeline_zoom_out"),
             ) {
-                Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out timeline", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out timeline", tint = TextSecondary, modifier = Modifier.size(16.dp))
             }
             IconButton(
-                onClick = { timelineZoom = (timelineZoom + 0.5f).coerceIn(0.5f, 4.0f) },
+                onClick = { setZoom(timelineZoom + 0.5f) },
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(30.dp)
                     .testTag("threed_timeline_zoom_in"),
             ) {
-                Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in timeline", tint = TextSecondary, modifier = Modifier.size(16.dp))
             }
         }
 
@@ -286,7 +366,7 @@ internal fun ThreeDTimelinePanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "7-Track 3D Timeline (Char · Obj · Cam · Anim · Aud · Expr · Light)",
+                text = "7-Track 3D Timeline (Char · Obj · Cam · Anim · Aud · Text/FX · Light)",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = ElectricCyan,
@@ -323,28 +403,60 @@ internal fun ThreeDTimelinePanel(
                     .testTag("threed_multitrack_timeline"),
             ) {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    // Fixed Left Track Labels
+                    // Fixed Left Track Labels + Per-Track Visibility & Lock Toggles
+                    val trackMeta = listOf(
+                        "char" to "Char",
+                        "object" to "Obj",
+                        "camera" to "Cam",
+                        "anim" to "Anim",
+                        "audio" to "Aud",
+                        "expr" to "Text/FX",
+                        "light" to "Light",
+                    )
                     Column(
                         modifier = Modifier
-                            .width(68.dp)
+                            .width(86.dp)
                             .background(NavySurface)
                             .padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        listOf("Char", "Object", "Camera", "Anim", "Audio", "Expr", "Light").forEach { name ->
-                            Box(
+                        trackMeta.forEach { (key, name) ->
+                            val isHidden = key in hiddenTracks
+                            val isLocked = key in lockedTracks
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(22.dp)
-                                    .padding(horizontal = 6.dp),
-                                contentAlignment = Alignment.CenterStart,
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
                                     text = name,
-                                    fontSize = 10.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = TextSecondary,
+                                    color = if (isHidden) TextMuted else TextSecondary,
                                     maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle $name track visibility",
+                                    tint = if (isHidden) TextMuted else ElectricCyan,
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .clickable { onToggleTrackVisibility(key) }
+                                        .testTag("threed_track_vis_$key"),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                    contentDescription = "Toggle $name track lock",
+                                    tint = if (isLocked) ProGold else TextMuted,
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .clickable { onToggleTrackLock(key) }
+                                        .testTag("threed_track_lock_$key"),
                                 )
                             }
                         }
@@ -362,23 +474,29 @@ internal fun ThreeDTimelinePanel(
                             modifier = Modifier.width(trackWidthDp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            // Track 1: Character Clips
+                            // Track 1: Character Clips (Draggable horizontally)
                             ClipTrackLane(
                                 clips = charLayers,
                                 selectedLayerId = selectedLayer?.layerId,
                                 totalDurationMs = safeDuration,
                                 laneWidth = trackWidthDp,
                                 fillColor = ElectricBlue,
+                                isTrackHidden = "char" in hiddenTracks,
+                                isTrackLocked = "char" in lockedTracks,
                                 onSelect = onSelectLayer,
+                                onDragClipStart = onDragClipStart,
                             )
-                            // Track 2: Object Clips
+                            // Track 2: Object Clips (Draggable horizontally)
                             ClipTrackLane(
                                 clips = objLayers,
                                 selectedLayerId = selectedLayer?.layerId,
                                 totalDurationMs = safeDuration,
                                 laneWidth = trackWidthDp,
                                 fillColor = Color(0xFF10B981),
+                                isTrackHidden = "object" in hiddenTracks,
+                                isTrackLocked = "object" in lockedTracks,
                                 onSelect = onSelectLayer,
+                                onDragClipStart = onDragClipStart,
                             )
                             // Track 3: Camera Track + Camera Keyframes
                             MarkerTrackLane(
@@ -509,6 +627,19 @@ internal fun ThreeDTimelinePanel(
                                 ) {
                                     Text("KF >", fontSize = 10.sp, color = TextPrimary)
                                 }
+                                if (onSplitSelectedClip != null) {
+                                    OutlinedButton(
+                                        onClick = onSplitSelectedClip,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.7f)),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier
+                                            .height(28.dp)
+                                            .testTag("threed_timeline_split_clip"),
+                                    ) {
+                                        Text("Split", fontSize = 10.sp, color = ElectricCyan)
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = onDuplicateSelectedClip,
                                     shape = RoundedCornerShape(6.dp),
@@ -521,6 +652,20 @@ internal fun ThreeDTimelinePanel(
                                     Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate clip", tint = ProGold, modifier = Modifier.size(12.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text("Dup", fontSize = 10.sp, color = ProGold)
+                                }
+                                if (onDeleteSelectedClip != null) {
+                                    OutlinedButton(
+                                        onClick = onDeleteSelectedClip,
+                                        enabled = canDeleteSelectedClip,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.7f)),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier
+                                            .height(28.dp)
+                                            .testTag("threed_timeline_delete_clip"),
+                                    ) {
+                                        Text("Del", fontSize = 10.sp, color = Color(0xFFEF4444))
+                                    }
                                 }
                             }
                         }
@@ -564,8 +709,14 @@ private fun ClipTrackLane(
     totalDurationMs: Long,
     laneWidth: Dp,
     fillColor: Color,
+    isTrackHidden: Boolean = false,
+    isTrackLocked: Boolean = false,
     onSelect: (String) -> Unit,
+    onDragClipStart: (layerId: String, newStartMs: Long) -> Unit = { _, _ -> },
 ) {
+    val density = LocalDensity.current
+    val laneWidthPx = with(density) { laneWidth.toPx() }.coerceAtLeast(1f)
+    val laneAlpha = if (isTrackHidden) 0.30f else 1f
     Box(
         modifier = Modifier
             .width(laneWidth)
@@ -586,6 +737,7 @@ private fun ClipTrackLane(
                 val startFrac = (clip.startMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 0.96f)
                 val durFrac = (clip.durationMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0.06f, 1f - startFrac)
                 val isSel = clip.layerId == selectedLayerId
+                var accumulatedDragPx by remember(clip.layerId, clip.startMs) { mutableFloatStateOf(0f) }
                 Box(
                     modifier = Modifier
                         .offset(x = laneWidth * startFrac)
@@ -593,21 +745,38 @@ private fun ClipTrackLane(
                         .fillMaxHeight()
                         .padding(vertical = 1.dp, horizontal = 1.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(fillColor.copy(alpha = if (isSel) 0.85f else 0.42f))
+                        .background(fillColor.copy(alpha = (if (isSel) 0.85f else 0.42f) * laneAlpha))
                         .border(
                             width = if (isSel) 1.dp else 0.5.dp,
-                            color = if (isSel) ProGold else fillColor,
+                            color = (if (isSel) ProGold else fillColor).copy(alpha = laneAlpha),
                             shape = RoundedCornerShape(4.dp),
                         )
                         .clickable { onSelect(clip.layerId) }
+                        .pointerInput(clip.layerId, clip.startMs, isTrackLocked, clip.isLocked, laneWidthPx, totalDurationMs) {
+                            if (!isTrackLocked && !clip.isLocked) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        onSelect(clip.layerId)
+                                        accumulatedDragPx = 0f
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        accumulatedDragPx += dragAmount
+                                        val deltaMs = ((accumulatedDragPx / laneWidthPx) * totalDurationMs).roundToLong()
+                                        val candidateStart = (clip.startMs + deltaMs).coerceAtLeast(0L)
+                                        onDragClipStart(clip.layerId, candidateStart)
+                                    },
+                                )
+                            }
+                        }
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
-                        text = clip.label,
+                        text = if (clip.isLocked || isTrackLocked) "🔒 ${clip.label}" else clip.label,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = Color.White.copy(alpha = laneAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -700,6 +869,9 @@ private fun AudioTrackLane(
             audioItems.forEach { aud ->
                 val startFrac = (aud.startMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 0.95f)
                 val durFrac = (aud.durationMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0.08f, 1f - startFrac)
+                val peaks = remember(aud.waveformPeaks) {
+                    aud.waveformPeaks.split(',').mapNotNull { it.trim().toFloatOrNull()?.coerceIn(0.12f, 1f) }
+                }
                 Box(
                     modifier = Modifier
                         .offset(x = laneWidth * startFrac)
@@ -708,17 +880,37 @@ private fun AudioTrackLane(
                         .padding(vertical = 1.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(ProGoldContainer.copy(alpha = 0.85f))
-                        .border(0.5.dp, ProGold, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp),
+                        .border(0.5.dp, ProGold, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.CenterStart,
                 ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp, vertical = 2.dp)) {
+                        val barCount = if (peaks.isNotEmpty()) peaks.size.coerceAtMost(32) else 18
+                        val stepW = size.width / barCount.coerceAtLeast(1)
+                        val cy = size.height * 0.5f
+                        for (i in 0 until barCount) {
+                            val amp = if (peaks.isNotEmpty()) {
+                                peaks[(i * peaks.size / barCount).coerceIn(0, peaks.lastIndex)]
+                            } else {
+                                0.35f + 0.55f * kotlin.math.abs(kotlin.math.sin(i * 0.95f + aud.id))
+                            }
+                            val halfH = (size.height * 0.44f * amp).coerceAtLeast(2f)
+                            val x = i * stepW + stepW * 0.5f
+                            drawLine(
+                                color = ProGold.copy(alpha = 0.55f),
+                                start = Offset(x, cy - halfH),
+                                end = Offset(x, cy + halfH),
+                                strokeWidth = (stepW * 0.48f).coerceIn(1.5f, 3.5f),
+                            )
+                        }
+                    }
                     Text(
                         text = aud.label.ifBlank { "Audio" },
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ProGold,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }

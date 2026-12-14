@@ -111,6 +111,14 @@ data class Cartoon3DMaterialEffectsConfig(
         ambientOcclusionStrength = ambientOcclusionStrength.coerceIn(0f, 1.0f),
     )
 
+    fun summaryLabel(): String = buildList {
+        add(materialType.label)
+        if (toonShadingEnabled) add("Toon ${toonBands}B")
+        if (outlineEffectEnabled) add("Outline")
+        if (softShadowsEnabled) add("Soft Shadows")
+        if (ambientOcclusionEnabled) add("AO")
+    }.joinToString(" · ")
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("mat", materialType.id)
         put("tAlpha", transparencyAlpha.toDouble())
@@ -182,6 +190,7 @@ data class Cartoon3DExportConfig(
     val resolution: ExportResolution = ExportResolution.FHD_1080P,
     val fps: Int = 30,
     val outroConfig: OutroConfig = OutroConfig.defaultConfig(),
+    val useHardwareEncoder: Boolean = true,
 ) {
     val enforcedOutro: OutroConfig
         get() = outroConfig.enforced()
@@ -208,6 +217,7 @@ data class Cartoon3DExportConfig(
             ExportResolution.HD_720P,
             ExportResolution.FHD_1080P,
             ExportResolution.QHD_2K,
+            ExportResolution.UHD_4K,
             -> resolution
             else -> ExportResolution.FHD_1080P
         }
@@ -218,7 +228,11 @@ data class Cartoon3DExportConfig(
             -> aspectRatio
             else -> AspectRatioPreset.RATIO_9_16
         }
-        val safeFps = if (fps >= 60) 60 else 30
+        val safeFps = when {
+            fps >= 60 -> 60
+            fps <= 24 -> 24
+            else -> 30
+        }
         val bitrate = ExportSettings.recommendedVideoBitrateMbps(
             resolution = safeResolution,
             fps = safeFps,
@@ -232,7 +246,7 @@ data class Cartoon3DExportConfig(
             audioBitrateKbps = 192,
             qualityPreset = ExportQualityPreset.HIGH,
             format = ExportFormat.MP4_H264_AAC,
-            useHardwareEncoder = true,
+            useHardwareEncoder = useHardwareEncoder,
             aspectRatio = safeAspect,
             autoSaveToGallery = true,
             outroConfig = enforcedOutro,
@@ -253,9 +267,10 @@ data class Cartoon3DExportConfig(
             ExportResolution.HD_720P,
             ExportResolution.FHD_1080P,
             ExportResolution.QHD_2K,
+            ExportResolution.UHD_4K,
         )
 
-        val supportedFrameRates: List<Int> = listOf(30, 60)
+        val supportedFrameRates: List<Int> = listOf(24, 30, 60)
     }
 }
 

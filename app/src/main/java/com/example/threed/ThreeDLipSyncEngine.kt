@@ -93,17 +93,18 @@ object ThreeDLipSyncEngine {
             )
         }
 
-        // 3. Evaluate real AUD timeline track waveform energy at exact playback timestamp
+        // 3. Evaluate real AUD timeline track waveform energy at exact playback timestamp (+ alignment offset)
+        val alignedAudioMs = (globalTimeMs + lip.timingOffsetMs).coerceAtLeast(0L)
         var peakEnergy = 0f
         var hasActiveAudio = false
         if (lip.autoLipSyncEnabled && audioItems.isNotEmpty()) {
             for (item in audioItems) {
                 if (item.trackType != TrackType.AUDIO.id || item.isMuted || item.volume <= 0.02f) continue
-                if (globalTimeMs < item.startMs || globalTimeMs > item.endMs) continue
+                if (alignedAudioMs < item.startMs || alignedAudioMs > item.endMs) continue
                 val peaks = item.parsedWaveform()
                 if (peaks.isEmpty()) continue
                 hasActiveAudio = true
-                val progress = ((globalTimeMs - item.startMs).toFloat() / item.durationMs.coerceAtLeast(1L).toFloat())
+                val progress = ((alignedAudioMs - item.startMs).toFloat() / item.durationMs.coerceAtLeast(1L).toFloat())
                     .coerceIn(0f, 0.999f)
                 val exactIdx = progress * (peaks.size - 1).coerceAtLeast(1)
                 val i0 = exactIdx.toInt().coerceIn(0, peaks.lastIndex)
@@ -215,7 +216,19 @@ object ThreeDExpressionEvaluator {
         globalTimeMs: Long,
     ): ThreeDExpressionFrameState {
         val localMs = (globalTimeMs - spec.startMs).coerceIn(0L, spec.durationMs.coerceAtLeast(1L))
-        val (expr, rawIntensity) = spec.characterConfig.expressionAt(localMs)
+        val (baseExpr, rawIntensity) = spec.characterConfig.expressionAt(localMs)
+        val expr = if (spec.characterConfig.expressionKeyframes.isEmpty()) {
+            when (spec.actionAt(localMs)) {
+                ThreeDActionPreset.LAUGH -> ThreeDFacialExpression.LAUGHING
+                ThreeDActionPreset.CRY -> ThreeDFacialExpression.CRYING
+                ThreeDActionPreset.ANGRY -> ThreeDFacialExpression.ANGRY
+                ThreeDActionPreset.HAPPY -> ThreeDFacialExpression.HAPPY
+                ThreeDActionPreset.SAD -> ThreeDFacialExpression.SAD
+                else -> baseExpr
+            }
+        } else {
+            baseExpr
+        }
         val k = rawIntensity.coerceIn(0f, 1f)
         val tSec = globalTimeMs / 1000f
 

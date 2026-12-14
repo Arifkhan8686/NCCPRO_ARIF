@@ -55,7 +55,7 @@ internal object ThreeDCharacterMeshBuilder {
         val wScale = prop.torsoWidthScale * overallScale
         val headScale = prop.headSizeScale * overallScale
 
-        // PHASE 8: Full 12-preset procedural action kinematics
+        // PHASE 4 & 8: Full 20-preset procedural action kinematics
         val baseBobY = when (action) {
             ThreeDActionPreset.IDLE -> sin(timeSec * 2.4f) * 0.03f
             ThreeDActionPreset.WALK -> abs(sin(timeSec * 6.0f)) * 0.075f
@@ -72,6 +72,14 @@ internal object ThreeDCharacterMeshBuilder {
             }
             ThreeDActionPreset.TURN -> sin(timeSec * 3.0f) * 0.03f
             ThreeDActionPreset.TALK -> abs(sin(timeSec * 5.2f)) * 0.035f
+            ThreeDActionPreset.SIT -> -0.26f * hScale + sin(timeSec * 1.8f) * 0.01f
+            ThreeDActionPreset.STAND -> sin(timeSec * 1.6f) * 0.012f
+            ThreeDActionPreset.LAUGH -> abs(sin(timeSec * 13.5f)) * 0.065f
+            ThreeDActionPreset.CRY -> sin(timeSec * 8.5f) * 0.025f - 0.04f
+            ThreeDActionPreset.ANGRY -> abs(sin(timeSec * 11f)) * 0.04f
+            ThreeDActionPreset.HAPPY -> abs(sin(timeSec * 6.4f)) * 0.14f
+            ThreeDActionPreset.SAD -> -0.05f + sin(timeSec * 1.6f) * 0.015f
+            ThreeDActionPreset.CUSTOM -> sin(timeSec * 4.2f) * 0.08f
         } + exprState.laughBounce
 
         val bodyYaw = when (action) {
@@ -81,6 +89,9 @@ internal object ThreeDCharacterMeshBuilder {
             ThreeDActionPreset.SHAKE -> sin(timeSec * 28f) * 16f
             ThreeDActionPreset.TURN -> (timeSec * 90f) % 360f
             ThreeDActionPreset.TALK -> sin(timeSec * 2.8f) * 8f
+            ThreeDActionPreset.HAPPY -> sin(timeSec * 4.5f) * 14f
+            ThreeDActionPreset.ANGRY -> sin(timeSec * 16f) * 8f
+            ThreeDActionPreset.CUSTOM -> sin(timeSec * 2.5f) * 20f
             else -> 0f
         }
         val bodyTiltZ = when (action) {
@@ -89,12 +100,16 @@ internal object ThreeDCharacterMeshBuilder {
             ThreeDActionPreset.SHAKE -> sin(timeSec * 28f) * 10f
             ThreeDActionPreset.FLY -> sin(timeSec * 2.2f) * 10f
             ThreeDActionPreset.FALL -> 22f + sin(timeSec * 9f) * 14f
+            ThreeDActionPreset.LAUGH -> sin(timeSec * 10f) * 5f
+            ThreeDActionPreset.CRY -> 6f + sin(timeSec * 8f) * 4f
+            ThreeDActionPreset.SAD -> 7f
+            ThreeDActionPreset.HAPPY -> sin(timeSec * 6.4f) * 7f
             else -> 0f
         }
 
         // Proportions & vertical anchors (feet rest near y = 0)
-        val shoeH = 0.10f * overallScale
-        val legLen = (if (isChibi) 0.44f else 0.62f) * hScale
+        val shoeH = 0.10f * overallScale * prop.footSizeScale
+        val legLen = (if (isChibi) 0.44f else 0.62f) * hScale * prop.legLengthScale
         val hipY = shoeH + legLen + baseBobY
         val torsoH = (if (isChibi) 0.42f else 0.56f) * hScale
         val torsoW = (if (isStickman) 0.18f else 0.48f) * wScale
@@ -128,6 +143,8 @@ internal object ThreeDCharacterMeshBuilder {
             ThreeDActionPreset.BOUNCE -> -14f
             ThreeDActionPreset.FLY -> 26f + sin(timeSec * 4.5f) * 10f
             ThreeDActionPreset.FALL -> -32f + sin(timeSec * 12f) * 18f
+            ThreeDActionPreset.SIT -> -78f
+            ThreeDActionPreset.HAPPY -> sin(timeSec * 6.4f) * 18f
             else -> 0f
         }
         val rightLegSwing = when (action) {
@@ -138,6 +155,8 @@ internal object ThreeDCharacterMeshBuilder {
             ThreeDActionPreset.BOUNCE -> 14f
             ThreeDActionPreset.FLY -> 34f - sin(timeSec * 4.5f) * 10f
             ThreeDActionPreset.FALL -> 32f - sin(timeSec * 12f) * 18f
+            ThreeDActionPreset.SIT -> -78f
+            ThreeDActionPreset.HAPPY -> -sin(timeSec * 6.4f) * 18f
             else -> 0f
         }
 
@@ -156,6 +175,13 @@ internal object ThreeDCharacterMeshBuilder {
             action == ThreeDActionPreset.FLY -> -155f
             action == ThreeDActionPreset.FALL -> -145f + sin(timeSec * 14f) * 24f
             action == ThreeDActionPreset.TALK -> -48f + sin(timeSec * 6.2f) * 18f
+            action == ThreeDActionPreset.SIT -> -36f
+            action == ThreeDActionPreset.LAUGH -> -65f + sin(timeSec * 13f) * 16f
+            action == ThreeDActionPreset.CRY -> -115f + sin(timeSec * 8f) * 8f
+            action == ThreeDActionPreset.ANGRY -> -88f + sin(timeSec * 14f) * 18f
+            action == ThreeDActionPreset.HAPPY -> -135f + sin(timeSec * 6.4f) * 20f
+            action == ThreeDActionPreset.SAD -> 8f
+            action == ThreeDActionPreset.CUSTOM -> -55f + sin(timeSec * 4.5f) * 25f
             else -> sin(timeSec * 2.4f) * 5f
         }
         val rightArmX = when {
@@ -171,6 +197,13 @@ internal object ThreeDCharacterMeshBuilder {
             action == ThreeDActionPreset.FLY -> -155f
             action == ThreeDActionPreset.FALL -> -145f - sin(timeSec * 14f) * 24f
             action == ThreeDActionPreset.TALK -> -56f - sin(timeSec * 5.6f) * 22f
+            action == ThreeDActionPreset.SIT -> -36f
+            action == ThreeDActionPreset.LAUGH -> -65f - sin(timeSec * 13f) * 16f
+            action == ThreeDActionPreset.CRY -> -115f - sin(timeSec * 8f) * 8f
+            action == ThreeDActionPreset.ANGRY -> -88f - sin(timeSec * 14f) * 18f
+            action == ThreeDActionPreset.HAPPY -> -135f - sin(timeSec * 6.4f) * 20f
+            action == ThreeDActionPreset.SAD -> 8f
+            action == ThreeDActionPreset.CUSTOM -> -55f - sin(timeSec * 4.5f) * 25f
             else -> -sin(timeSec * 2.4f) * 5f
         }
         val leftArmZ = when {
@@ -179,6 +212,9 @@ internal object ThreeDCharacterMeshBuilder {
             action == ThreeDActionPreset.FLY -> 24f
             action == ThreeDActionPreset.FALL -> 38f
             action == ThreeDActionPreset.TALK -> 16f + sin(timeSec * 4.5f) * 8f
+            action == ThreeDActionPreset.CRY -> 28f
+            action == ThreeDActionPreset.ANGRY -> 24f
+            action == ThreeDActionPreset.HAPPY -> 28f
             else -> 10f
         }
         val rightArmZ = when {
@@ -188,6 +224,9 @@ internal object ThreeDCharacterMeshBuilder {
             action == ThreeDActionPreset.FLY -> -24f
             action == ThreeDActionPreset.FALL -> -38f
             action == ThreeDActionPreset.TALK -> -16f - sin(timeSec * 4.5f) * 8f
+            action == ThreeDActionPreset.CRY -> -28f
+            action == ThreeDActionPreset.ANGRY -> -24f
+            action == ThreeDActionPreset.HAPPY -> -28f
             else -> -10f
         }
 
@@ -203,6 +242,7 @@ internal object ThreeDCharacterMeshBuilder {
             legLen = legLen,
             legRadius = legRadius,
             shoeH = shoeH,
+            footSizeScale = prop.footSizeScale,
             swingX = leftLegSwing,
             bodyYaw = bodyYaw,
             pantsStyle = cloth.pantsStyle,
@@ -219,6 +259,7 @@ internal object ThreeDCharacterMeshBuilder {
             legLen = legLen,
             legRadius = legRadius,
             shoeH = shoeH,
+            footSizeScale = prop.footSizeScale,
             swingX = rightLegSwing,
             bodyYaw = bodyYaw,
             pantsStyle = cloth.pantsStyle,
@@ -426,7 +467,7 @@ internal object ThreeDCharacterMeshBuilder {
         // ---------------------------------------------------------------------
         // 3. ARMS, HANDS & HANDHELD ACCESSORIES (Microphone, Megaphone, Stick)
         // ---------------------------------------------------------------------
-        val armLen = (if (isChibi) 0.36f else 0.52f) * hScale
+        val armLen = (if (isChibi) 0.36f else 0.52f) * hScale * prop.armLengthScale
         val armRad = (if (isStickman) 0.040f else 0.070f) * wScale.coerceIn(0.65f, 1.25f)
         val shoulderOffsetX = torsoW * 0.56f + armRad * 0.5f
         val isShortSleeve = cloth.topStyle == ThreeDClothingTop.TSHIRT
@@ -436,6 +477,7 @@ internal object ThreeDCharacterMeshBuilder {
             shoulderPivot = Vec3(-shoulderOffsetX, shoulderY, 0f),
             armLen = armLen,
             armRad = armRad,
+            handSizeScale = prop.handSizeScale,
             rotX = leftArmX,
             rotY = bodyYaw,
             rotZ = leftArmZ,
@@ -450,6 +492,7 @@ internal object ThreeDCharacterMeshBuilder {
             shoulderPivot = Vec3(shoulderOffsetX, shoulderY, 0f),
             armLen = armLen,
             armRad = armRad,
+            handSizeScale = prop.handSizeScale,
             rotX = rightArmX,
             rotY = bodyYaw,
             rotZ = rightArmZ,
@@ -638,7 +681,7 @@ internal object ThreeDCharacterMeshBuilder {
             addEllipsoid(out, headOffset(headPivot, Vec3(headRx * 0.98f, 0f, 0f), headNod, bodyYaw, headRollZ), 0.045f * headScale, 0.068f * headScale, 0.038f * headScale, 4, 6, earColor, headNod, bodyYaw, headRollZ, 0.05f, 0.68f)
         }
 
-        // 3D Eyes + Pupils + Animated Eyelids (Phase 2 + Phase 3)
+        // 3D Eyes + Pupils + Interactive Gaze Movement + Animated Eyelids (Phase 2 + Phase 3 + Phase 8)
         buildEyesAndBrows(
             out = out,
             headPivot = headPivot,
@@ -652,6 +695,8 @@ internal object ThreeDCharacterMeshBuilder {
             eyeStyle = cfg.eyeStyle,
             eyebrowStyle = cfg.eyebrowStyle,
             eyeColor = eyeColor,
+            eyeLookX = cfg.eyeLookX,
+            eyeLookY = cfg.eyeLookY,
             hairColor = hairColor,
             skinColor = skinColor,
             exprState = exprState,
@@ -731,6 +776,7 @@ internal object ThreeDCharacterMeshBuilder {
         legLen: Float,
         legRadius: Float,
         shoeH: Float,
+        footSizeScale: Float,
         swingX: Float,
         bodyYaw: Float,
         pantsStyle: ThreeDClothingPants,
@@ -784,10 +830,10 @@ internal object ThreeDCharacterMeshBuilder {
 
         // Shoe at bottom of leg
         val anklePos = hipPivot + rotateEuler(Vec3(0f, -legLen, 0f), swingX, bodyYaw, 0f)
-        val shoeFwd = rotateEuler(Vec3(0f, -shoeH * 0.45f, legRadius * 0.62f), swingX, bodyYaw, 0f)
+        val shoeFwd = rotateEuler(Vec3(0f, -shoeH * 0.45f, legRadius * 0.62f * footSizeScale), swingX, bodyYaw, 0f)
         val shoeCenter = anklePos + shoeFwd
-        val shoeW = legRadius * 2.15f
-        val shoeL = legRadius * 3.35f
+        val shoeW = legRadius * 2.15f * footSizeScale
+        val shoeL = legRadius * 3.35f * footSizeScale
 
         when (shoeStyle) {
             ThreeDShoeStyle.SNEAKERS -> {
@@ -814,6 +860,7 @@ internal object ThreeDCharacterMeshBuilder {
         shoulderPivot: Vec3,
         armLen: Float,
         armRad: Float,
+        handSizeScale: Float,
         rotX: Float,
         rotY: Float,
         rotZ: Float,
@@ -860,13 +907,13 @@ internal object ThreeDCharacterMeshBuilder {
             )
         }
 
-        val handPos = shoulderPivot + rotateEuler(Vec3(0f, -armLen - armRad * 0.55f, 0f), rotX, rotY, rotZ)
+        val handPos = shoulderPivot + rotateEuler(Vec3(0f, -armLen - armRad * 0.55f * handSizeScale, 0f), rotX, rotY, rotZ)
         addEllipsoid(
             out = out,
             center = handPos,
-            rx = armRad * 1.05f,
-            ry = armRad * 1.15f,
-            rz = armRad * 0.95f,
+            rx = armRad * 1.05f * handSizeScale,
+            ry = armRad * 1.15f * handSizeScale,
+            rz = armRad * 0.95f * handSizeScale,
             stacks = 4,
             slices = 7,
             color = skinColor,
@@ -892,6 +939,8 @@ internal object ThreeDCharacterMeshBuilder {
         eyeStyle: ThreeDEyeStyle,
         eyebrowStyle: ThreeDEyebrowStyle,
         eyeColor: Int,
+        eyeLookX: Float,
+        eyeLookY: Float,
         hairColor: Int,
         skinColor: Int,
         exprState: ThreeDExpressionFrameState,
@@ -921,6 +970,11 @@ internal object ThreeDCharacterMeshBuilder {
         val scleraCol = if (eyeStyle == ThreeDEyeStyle.CLASSIC_DOT) Color.rgb(18, 22, 34) else Color.rgb(248, 250, 255)
         val lidCol = darken(skinColor, 0.90f)
 
+        // Phase 8: Interactive 3D eye movement + subtle life-like micro-saccade
+        val saccadeX = sin(timeSec * 0.9f) * 0.08f
+        val gazeShiftX = (eyeLookX.coerceIn(-1f, 1f) + saccadeX).coerceIn(-1f, 1f) * baseEyeW * 0.36f
+        val gazeShiftY = eyeLookY.coerceIn(-1f, 1f) * scleraH * 0.30f
+
         for (side in listOf(-1f, 1f)) {
             val pos = headOffset(headPivot, Vec3(side * eyeX, eyeY, eyeZ), headNod, bodyYaw, headRollZ)
             if (exprState.blinkClosure > 0.78f) {
@@ -929,12 +983,12 @@ internal object ThreeDCharacterMeshBuilder {
             } else {
                 addEllipsoid(out, pos, baseEyeW, scleraH, 0.030f * headScale, 4, 7, scleraCol, headNod, bodyYaw, headRollZ, 0.15f, 0.25f)
                 if (eyeStyle != ThreeDEyeStyle.CLASSIC_DOT) {
-                    val irisPos = headOffset(headPivot, Vec3(side * eyeX, eyeY, eyeZ + 0.024f * headScale), headNod, bodyYaw, headRollZ)
+                    val irisPos = headOffset(headPivot, Vec3(side * eyeX + gazeShiftX, eyeY + gazeShiftY, eyeZ + 0.024f * headScale), headNod, bodyYaw, headRollZ)
                     addEllipsoid(out, irisPos, baseEyeW * 0.56f, scleraH * 0.62f, 0.016f * headScale, 4, 6, eyeColor, headNod, bodyYaw, headRollZ, 0.30f, 0.20f)
-                    val pupilPos = headOffset(headPivot, Vec3(side * eyeX, eyeY, eyeZ + 0.034f * headScale), headNod, bodyYaw, headRollZ)
+                    val pupilPos = headOffset(headPivot, Vec3(side * eyeX + gazeShiftX * 1.08f, eyeY + gazeShiftY * 1.08f, eyeZ + 0.034f * headScale), headNod, bodyYaw, headRollZ)
                     addBox(out, pupilPos, Vec3(baseEyeW * 0.48f, scleraH * 0.54f, 0.012f * headScale), Color.rgb(12, 16, 24), headNod, bodyYaw, headRollZ)
                     if (eyeStyle == ThreeDEyeStyle.ANIME_SPARKLE || eyeStyle == ThreeDEyeStyle.CARTOON_BIG) {
-                        val glintPos = headOffset(headPivot, Vec3(side * eyeX + 0.014f * headScale, eyeY + scleraH * 0.26f, eyeZ + 0.042f * headScale), headNod, bodyYaw, headRollZ)
+                        val glintPos = headOffset(headPivot, Vec3(side * eyeX + gazeShiftX + 0.014f * headScale, eyeY + gazeShiftY + scleraH * 0.26f, eyeZ + 0.042f * headScale), headNod, bodyYaw, headRollZ)
                         addBox(out, glintPos, Vec3(0.014f * headScale, 0.014f * headScale, 0.008f * headScale), Color.WHITE, headNod, bodyYaw, headRollZ, emissive = 0.65f)
                     }
                 }

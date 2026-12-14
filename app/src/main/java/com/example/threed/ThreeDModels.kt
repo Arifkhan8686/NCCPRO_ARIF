@@ -337,12 +337,20 @@ data class ThreeDBodyProportions(
     val heightScale: Float = 1.0f,
     val headSizeScale: Float = 1.05f,
     val torsoWidthScale: Float = 1.0f,
+    val armLengthScale: Float = 1.0f,
+    val legLengthScale: Float = 1.0f,
+    val handSizeScale: Float = 1.0f,
+    val footSizeScale: Float = 1.0f,
     val characterScale: Float = 1.0f,
 ) {
     fun clamped(): ThreeDBodyProportions = copy(
         heightScale = heightScale.coerceIn(0.65f, 1.40f),
         headSizeScale = headSizeScale.coerceIn(0.65f, 1.75f),
         torsoWidthScale = torsoWidthScale.coerceIn(0.40f, 1.50f),
+        armLengthScale = armLengthScale.coerceIn(0.60f, 1.55f),
+        legLengthScale = legLengthScale.coerceIn(0.60f, 1.55f),
+        handSizeScale = handSizeScale.coerceIn(0.60f, 1.65f),
+        footSizeScale = footSizeScale.coerceIn(0.60f, 1.65f),
         characterScale = characterScale.coerceIn(0.50f, 2.00f),
     )
 
@@ -350,6 +358,10 @@ data class ThreeDBodyProportions(
         put("h", heightScale.toDouble())
         put("head", headSizeScale.toDouble())
         put("torso", torsoWidthScale.toDouble())
+        put("arm", armLengthScale.toDouble())
+        put("leg", legLengthScale.toDouble())
+        put("hand", handSizeScale.toDouble())
+        put("foot", footSizeScale.toDouble())
         put("scale", characterScale.toDouble())
     }
 
@@ -360,6 +372,10 @@ data class ThreeDBodyProportions(
                 heightScale = obj.optDouble("h", 1.0).toFloat(),
                 headSizeScale = obj.optDouble("head", 1.05).toFloat(),
                 torsoWidthScale = obj.optDouble("torso", 1.0).toFloat(),
+                armLengthScale = obj.optDouble("arm", 1.0).toFloat(),
+                legLengthScale = obj.optDouble("leg", 1.0).toFloat(),
+                handSizeScale = obj.optDouble("hand", 1.0).toFloat(),
+                footSizeScale = obj.optDouble("foot", 1.0).toFloat(),
                 characterScale = obj.optDouble("scale", 1.0).toFloat(),
             ).clamped()
         }
@@ -544,6 +560,7 @@ data class ThreeDLipSyncConfig(
     val mouthFlapEnabled: Boolean = true,
     val talkingEnabled: Boolean = false,
     val mouthShapeOverride: ThreeDMouthShape = ThreeDMouthShape.AUTO,
+    val timingOffsetMs: Long = 0L,
     val timelineCues: List<ThreeDLipSyncKeyframe> = emptyList(),
 ) {
     fun withCue(timeMs: Long, shape: ThreeDMouthShape, openness: Float): ThreeDLipSyncConfig {
@@ -562,6 +579,7 @@ data class ThreeDLipSyncConfig(
         put("flap", mouthFlapEnabled)
         put("talk", talkingEnabled)
         put("shape", mouthShapeOverride.id)
+        put("offset", timingOffsetMs.coerceIn(-1_000L, 1_000L))
         put(
             "cues",
             JSONArray().apply {
@@ -601,6 +619,7 @@ data class ThreeDLipSyncConfig(
                 mouthFlapEnabled = obj.optBoolean("flap", true),
                 talkingEnabled = obj.optBoolean("talk", false),
                 mouthShapeOverride = ThreeDMouthShape.fromId(obj.optString("shape", ThreeDMouthShape.AUTO.id)),
+                timingOffsetMs = obj.optLong("offset", 0L).coerceIn(-1_000L, 1_000L),
                 timelineCues = cues,
             )
         }
@@ -621,12 +640,16 @@ data class ThreeDCharacterConfig(
     val skinColorArgb: Long = ThreeDCharacterStyle.CLASSIC_COMIC.defaultSkinArgb,
     val hairColorArgb: Long = ThreeDCharacterStyle.CLASSIC_COMIC.defaultHairArgb,
     val eyeColorArgb: Long = 0xFF1E3A8AL,
+    val eyeLookX: Float = 0f,
+    val eyeLookY: Float = 0f,
     val proportions: ThreeDBodyProportions = ThreeDBodyProportions(),
     val expression: ThreeDFacialExpression = ThreeDFacialExpression.HAPPY,
     val expressionIntensity: Float = 0.85f,
     val expressionKeyframes: List<ThreeDExpressionKeyframe> = emptyList(),
     val clothing: ThreeDClothingSpec = ThreeDClothingSpec(),
     val lipSync: ThreeDLipSyncConfig = ThreeDLipSyncConfig(),
+    val archetype: ThreeDCharacterArchetype = ThreeDCharacterArchetype.CARTOON,
+    val animalSpecies: ThreeDAnimalSpecies = ThreeDAnimalSpecies.FOX,
 ) {
     fun withStylePreset(newStyle: ThreeDCharacterStyle): ThreeDCharacterConfig = copy(
         style = newStyle,
@@ -691,6 +714,8 @@ data class ThreeDCharacterConfig(
         put("skin", skinColorArgb)
         put("hairCol", hairColorArgb)
         put("eyeCol", eyeColorArgb)
+        put("eyeX", eyeLookX.coerceIn(-1f, 1f).toDouble())
+        put("eyeY", eyeLookY.coerceIn(-1f, 1f).toDouble())
         put("prop", proportions.toJson())
         put("expr", expression.id)
         put("exprInt", expressionIntensity.toDouble())
@@ -710,6 +735,8 @@ data class ThreeDCharacterConfig(
         )
         put("cloth", clothing.toJson())
         put("lip", lipSync.toJson())
+        put("arch", archetype.id)
+        put("animal", animalSpecies.id)
     }
 
     companion object {
@@ -745,19 +772,23 @@ data class ThreeDCharacterConfig(
                 skinColorArgb = obj.optLong("skin", parsedStyle.defaultSkinArgb),
                 hairColorArgb = obj.optLong("hairCol", parsedStyle.defaultHairArgb),
                 eyeColorArgb = obj.optLong("eyeCol", 0xFF1E3A8AL),
+                eyeLookX = obj.optDouble("eyeX", 0.0).toFloat().coerceIn(-1f, 1f),
+                eyeLookY = obj.optDouble("eyeY", 0.0).toFloat().coerceIn(-1f, 1f),
                 proportions = ThreeDBodyProportions.fromJson(obj.optJSONObject("prop")),
                 expression = ThreeDFacialExpression.fromId(obj.optString("expr")),
                 expressionIntensity = obj.optDouble("exprInt", 0.85).toFloat().coerceIn(0f, 1f),
                 expressionKeyframes = exprKfs,
                 clothing = ThreeDClothingSpec.fromJson(obj.optJSONObject("cloth")),
                 lipSync = ThreeDLipSyncConfig.fromJson(obj.optJSONObject("lip")),
+                archetype = ThreeDCharacterArchetype.fromId(obj.optString("arch")),
+                animalSpecies = ThreeDAnimalSpecies.fromId(obj.optString("animal")),
             )
         }
     }
 }
 
 /**
- * PHASE 8: Procedural 3D animation presets (12 full motion presets) driven smoothly over timeline playback.
+ * PHASE 4 & 8: Procedural 3D animation presets (20 full motion & emotion presets) driven smoothly over timeline playback.
  */
 enum class ThreeDActionPreset(
     val id: String,
@@ -774,11 +805,37 @@ enum class ThreeDActionPreset(
     FLY("fly", "Fly"),
     FALL("fall", "Fall"),
     TURN("turn", "Turn"),
-    TALK("talk", "Talk");
+    TALK("talk", "Talk"),
+    SIT("sit", "Sit"),
+    STAND("stand", "Stand"),
+    LAUGH("laugh", "Laugh"),
+    CRY("cry", "Cry"),
+    ANGRY("angry", "Angry"),
+    HAPPY("happy", "Happy"),
+    SAD("sad", "Sad"),
+    CUSTOM("custom", "Custom");
 
     companion object {
         fun fromId(id: String): ThreeDActionPreset =
             entries.firstOrNull { it.id == id } ?: IDLE
+    }
+}
+
+/**
+ * PHASE 3: Real-time 3D viewport render/shading modes (Material Preview, Solid Clay, Wireframe).
+ */
+enum class ThreeDViewportShadingMode(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    MATERIAL_PREVIEW("material", "Material Preview", "Mat"),
+    SOLID("solid", "Solid Mode", "Solid"),
+    WIREFRAME("wireframe", "Wireframe Mode", "Wire");
+
+    companion object {
+        fun fromId(id: String?): ThreeDViewportShadingMode =
+            entries.firstOrNull { it.id == id } ?: MATERIAL_PREVIEW
     }
 }
 
@@ -828,6 +885,28 @@ enum class ThreeDLightingPreset(
         ambientStrength = 0.28f,
         rimColorRgb = Triple(0.18f, 0.72f, 1.0f),
         gridColorArgb = 0x552979FFL,
+    ),
+    STUDIO(
+        id = "studio",
+        label = "Studio",
+        skyTopArgb = 0xFF0B162EL,
+        skyBottomArgb = 0xFF1A2D54L,
+        lightDir = Vec3(0.42f, 0.88f, 0.58f),
+        lightColorRgb = Triple(0.98f, 0.99f, 1.0f),
+        ambientStrength = 0.46f,
+        rimColorRgb = Triple(0.22f, 0.88f, 1.0f),
+        gridColorArgb = 0x5500E5FFL,
+    ),
+    NIGHT(
+        id = "night",
+        label = "Night",
+        skyTopArgb = 0xFF030614L,
+        skyBottomArgb = 0xFF0B1330L,
+        lightDir = Vec3(-0.35f, 0.82f, 0.48f),
+        lightColorRgb = Triple(0.56f, 0.72f, 1.0f),
+        ambientStrength = 0.20f,
+        rimColorRgb = Triple(0.32f, 0.68f, 1.0f),
+        gridColorArgb = 0x4438BDF8L,
     );
 
     companion object {
@@ -837,7 +916,7 @@ enum class ThreeDLightingPreset(
 }
 
 /**
- * PHASE 10: Professional 3D camera projection & navigation modes.
+ * PHASE 7 & 10: Professional 3D camera projection & navigation modes.
  */
 enum class ThreeDCameraMode(
     val id: String,
@@ -846,12 +925,14 @@ enum class ThreeDCameraMode(
     PERSPECTIVE("perspective", "Perspective"),
     ORTHOGRAPHIC("orthographic", "Orthographic"),
     FRONT("front", "Front"),
+    BACK("back", "Back"),
     SIDE("side", "Side"),
     TOP("top", "Top"),
     FREE("free", "Free Cam"),
     ORBIT("orbit", "Orbit"),
     ZOOM("zoom", "Zoom"),
-    FOLLOW("follow", "Follow");
+    FOLLOW("follow", "Follow"),
+    CINEMATIC("cinematic", "Cinematic");
 
     companion object {
         fun fromId(id: String): ThreeDCameraMode =
@@ -949,8 +1030,10 @@ data class ThreeDKeyframe(
  * Complete 3D stage environment, camera (Phase 10), and lighting (Phase 11) configuration.
  */
 data class ThreeDSceneConfig(
+    val sceneName: String = "Main 3D Scene",
     val environmentPreset: ThreeDEnvironmentPreset = ThreeDEnvironmentPreset.STUDIO,
     val customBackgroundUri: String = "",
+    val viewportShadingMode: ThreeDViewportShadingMode = ThreeDViewportShadingMode.MATERIAL_PREVIEW,
     val cameraMode: ThreeDCameraMode = ThreeDCameraMode.ORBIT,
     val orbitYawDeg: Float = -20f,
     val orbitPitchDeg: Float = 15f,
@@ -965,8 +1048,16 @@ data class ThreeDSceneConfig(
     val materialEffects: Cartoon3DMaterialEffectsConfig = Cartoon3DMaterialEffectsConfig(),
     val showStageGrid: Boolean = true,
     val showBackdrop: Boolean = false,
+    val animationEngine: ThreeDAnimationEngineConfig = ThreeDAnimationEngineConfig(),
+    val multiCamera: ThreeDMultiCameraConfig = ThreeDMultiCameraConfig(),
+    val advancedLighting: ThreeDAdvancedLightingConfig = ThreeDAdvancedLightingConfig(),
+    val worldConfig: ThreeDWorldConfig = ThreeDWorldConfig(),
+    val vfxPhysics: ThreeDVfxPhysicsConfig = ThreeDVfxPhysicsConfig(),
+    val renderConfig: ThreeDRenderEngineConfig = ThreeDRenderEngineConfig(),
+    val proPipeline: ThreeDProPipelineConfig = ThreeDProPipelineConfig(),
 ) {
     fun clamped(): ThreeDSceneConfig = copy(
+        sceneName = sceneName.trim().ifBlank { "Main 3D Scene" }.take(36),
         orbitYawDeg = ((orbitYawDeg + 540f) % 360f) - 180f,
         orbitPitchDeg = orbitPitchDeg.coerceIn(-25f, 82f),
         cameraRollDeg = cameraRollDeg.coerceIn(-90f, 90f),
@@ -975,6 +1066,12 @@ data class ThreeDSceneConfig(
         panY = panY.coerceIn(-3.0f, 4.0f),
         lightingConfig = lightingConfig.clamped(),
         materialEffects = materialEffects.clamped(),
+        animationEngine = animationEngine.clamped(),
+        advancedLighting = advancedLighting.clamped(),
+        worldConfig = worldConfig.clamped(),
+        vfxPhysics = vfxPhysics.clamped(),
+        renderConfig = renderConfig.clamped(),
+        proPipeline = proPipeline.clamped(),
     )
 
     fun evaluateCameraAt(timeMs: Long): ThreeDCameraKeyframe {
@@ -1022,8 +1119,10 @@ data class ThreeDSceneConfig(
         copy(cameraKeyframes = cameraKeyframes.filterNot { abs(it.timeMs - timeMs) <= 150L })
 
     fun toJson(): JSONObject = JSONObject().apply {
+        put("sceneName", sceneName)
         put("env", environmentPreset.id)
         put("customBg", customBackgroundUri)
+        put("shadeMode", viewportShadingMode.id)
         put("cameraMode", cameraMode.id)
         put("yaw", orbitYawDeg.toDouble())
         put("pitch", orbitPitchDeg.toDouble())
@@ -1038,6 +1137,13 @@ data class ThreeDSceneConfig(
         put("matFx", materialEffects.toJson())
         put("grid", showStageGrid)
         put("backdrop", showBackdrop)
+        put("animEng", animationEngine.toJson())
+        put("mCam", multiCamera.toJson())
+        put("advLgt", advancedLighting.toJson())
+        put("world", worldConfig.toJson())
+        put("vfxPhy", vfxPhysics.toJson())
+        put("renderCfg", renderConfig.toJson())
+        put("proPipe", proPipeline.toJson())
     }
 
     companion object {
@@ -1051,8 +1157,10 @@ data class ThreeDSceneConfig(
                 ThreeDLightingConfig.fromPreset(preset)
             }
             return ThreeDSceneConfig(
+                sceneName = obj.optString("sceneName", "Main 3D Scene").ifBlank { "Main 3D Scene" },
                 environmentPreset = ThreeDEnvironmentPreset.fromId(obj.optString("env", ThreeDEnvironmentPreset.STUDIO.id)),
                 customBackgroundUri = obj.optString("customBg", ""),
+                viewportShadingMode = ThreeDViewportShadingMode.fromId(obj.optString("shadeMode", ThreeDViewportShadingMode.MATERIAL_PREVIEW.id)),
                 cameraMode = ThreeDCameraMode.fromId(obj.optString("cameraMode", ThreeDCameraMode.ORBIT.id)),
                 orbitYawDeg = obj.optDouble("yaw", -20.0).toFloat(),
                 orbitPitchDeg = obj.optDouble("pitch", 15.0).toFloat(),
@@ -1067,6 +1175,13 @@ data class ThreeDSceneConfig(
                 materialEffects = Cartoon3DMaterialEffectsConfig.fromJson(obj.optJSONObject("matFx")),
                 showStageGrid = obj.optBoolean("grid", true),
                 showBackdrop = obj.optBoolean("backdrop", false),
+                animationEngine = ThreeDAnimationEngineConfig.fromJson(obj.optJSONObject("animEng")),
+                multiCamera = ThreeDMultiCameraConfig.fromJson(obj.optJSONObject("mCam")),
+                advancedLighting = ThreeDAdvancedLightingConfig.fromJson(obj.optJSONObject("advLgt")),
+                worldConfig = ThreeDWorldConfig.fromJson(obj.optJSONObject("world")),
+                vfxPhysics = ThreeDVfxPhysicsConfig.fromJson(obj.optJSONObject("vfxPhy")),
+                renderConfig = ThreeDRenderEngineConfig.fromJson(obj.optJSONObject("renderCfg")),
+                proPipeline = ThreeDProPipelineConfig.fromJson(obj.optJSONObject("proPipe")),
             ).clamped()
         }
     }
@@ -1141,6 +1256,10 @@ data class ThreeDLayerSpec(
     val characterConfig: ThreeDCharacterConfig = ThreeDCharacterConfig(),
     val materialOverride: Cartoon3DMaterialType? = null,
     val opacity: Float = 1.0f,
+    val meshModifier: ThreeDMeshModifierSpec = ThreeDMeshModifierSpec(),
+    val rigSpec: ThreeDRigSpec = ThreeDRigSpec(),
+    val surfaceMaterial: ThreeDMaterialSurfaceConfig = ThreeDMaterialSurfaceConfig(),
+    val hierarchyMeta: ThreeDLayerHierarchyMeta = ThreeDLayerHierarchyMeta(),
 ) {
     val endMs: Long
         get() = startMs + durationMs.coerceAtLeast(300L)
@@ -1209,6 +1328,10 @@ data class ThreeDLayerSpec(
         put("charCfg", characterConfig.toJson())
         put("matOvr", materialOverride?.id ?: "")
         put("opacity", opacity.coerceIn(0.1f, 1.0f).toDouble())
+        put("meshMod", meshModifier.toJson())
+        put("rig", rigSpec.toJson())
+        put("surfMat", surfaceMaterial.toJson())
+        put("hier", hierarchyMeta.toJson())
         put(
             "keyframes",
             JSONArray().apply {
@@ -1276,6 +1399,10 @@ data class ThreeDLayerSpec(
                     characterConfig = ThreeDCharacterConfig.fromJson(obj.optJSONObject("charCfg")),
                     materialOverride = obj.optString("matOvr", "").takeIf { it.isNotBlank() }?.let { Cartoon3DMaterialType.fromId(it) },
                     opacity = obj.optDouble("opacity", 1.0).toFloat().coerceIn(0.1f, 1.0f),
+                    meshModifier = ThreeDMeshModifierSpec.fromJson(obj.optJSONObject("meshMod")),
+                    rigSpec = ThreeDRigSpec.fromJson(obj.optJSONObject("rig")),
+                    surfaceMaterial = ThreeDMaterialSurfaceConfig.fromJson(obj.optJSONObject("surfMat")),
+                    hierarchyMeta = ThreeDLayerHierarchyMeta.fromJson(obj.optJSONObject("hier")),
                 )
             }.getOrNull()
         }

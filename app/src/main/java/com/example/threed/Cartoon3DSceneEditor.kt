@@ -15,6 +15,8 @@ fun Cartoon3DSceneEditorPanel(
     onClearBackgroundImage: () -> Unit,
     onImportGltf: () -> Unit,
     onSelectDuration: (Long) -> Unit,
+    onRequestRenameScene: () -> Unit = {},
+    onDuplicateScene: () -> Unit = {},
 ) {
     ThreeDSceneBuilderPanel(
         sceneConfig = sceneConfig,
@@ -25,5 +27,7 @@ fun Cartoon3DSceneEditorPanel(
         onClearBackgroundImage = onClearBackgroundImage,
         onImportGltf = onImportGltf,
         onSelectDuration = onSelectDuration,
+        onRequestRenameScene = onRequestRenameScene,
+        onDuplicateScene = onDuplicateScene,
     )
 }

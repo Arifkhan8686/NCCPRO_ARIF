@@ -46,7 +46,7 @@ object Cartoon3DRenderer {
             triangleCount = ThreeDRenderer.lastRenderedTriangleCount,
             activeObjectCount = activeCount,
             usedFallbackMesh = fellBack,
-            shaderSummary = describeActiveShaderPipeline(sceneConfig.materialEffects),
+            shaderSummary = describeActiveShaderPipeline(sceneConfig.materialEffects, sceneConfig.viewportShadingMode),
         )
     }
 
@@ -101,7 +101,12 @@ object Cartoon3DRenderer {
         sourceUri: Uri,
     ): String? = ThreeDRenderer.copyCustomBackgroundToAppStorage(context, projectId, sourceUri)
 
-    fun describeActiveShaderPipeline(matFx: Cartoon3DMaterialEffectsConfig): String {
+    fun describeActiveShaderPipeline(
+        matFx: Cartoon3DMaterialEffectsConfig,
+        shadingMode: ThreeDViewportShadingMode = ThreeDViewportShadingMode.MATERIAL_PREVIEW,
+    ): String {
+        if (shadingMode == ThreeDViewportShadingMode.WIREFRAME) return "Wireframe Mesh"
+        if (shadingMode == ThreeDViewportShadingMode.SOLID) return "Solid Clay"
         val parts = buildList {
             add(matFx.materialType.label)
             if (matFx.cartoonShaderEnabled) add("Cartoon")

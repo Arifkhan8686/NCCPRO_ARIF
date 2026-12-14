@@ -123,18 +123,13 @@ class ThemeSettingsTest {
         composeRule.onNodeWithTag("settings_accent_emerald").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        val afterMidnight = runBlocking {
-            val deadline = System.currentTimeMillis() + 5_000L
-            var prefs = dataStore.preferencesFlow.first()
-            while (
-                (prefs.themeMode != AppThemeMode.MIDNIGHT_BLACK || prefs.accentColor != AppAccentColor.EMERALD) &&
-                System.currentTimeMillis() < deadline
-            ) {
-                kotlinx.coroutines.delay(50L)
-                prefs = dataStore.preferencesFlow.first()
-            }
-            prefs
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            val prefs = viewModel.uiState.value.preferences
+            prefs.themeMode == AppThemeMode.MIDNIGHT_BLACK &&
+                prefs.accentColor == AppAccentColor.EMERALD
         }
+        val afterMidnight = runBlocking { dataStore.preferencesFlow.first() }
         assertEquals(AppThemeMode.MIDNIGHT_BLACK, afterMidnight.themeMode)
         assertEquals(AppAccentColor.EMERALD, afterMidnight.accentColor)
 
@@ -150,18 +145,13 @@ class ThemeSettingsTest {
         composeRule.onNodeWithTag("settings_accent_purple").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        val afterLight = runBlocking {
-            val deadline = System.currentTimeMillis() + 5_000L
-            var prefs = dataStore.preferencesFlow.first()
-            while (
-                (prefs.themeMode != AppThemeMode.LIGHT || prefs.accentColor != AppAccentColor.PURPLE) &&
-                System.currentTimeMillis() < deadline
-            ) {
-                kotlinx.coroutines.delay(50L)
-                prefs = dataStore.preferencesFlow.first()
-            }
-            prefs
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            val prefs = viewModel.uiState.value.preferences
+            prefs.themeMode == AppThemeMode.LIGHT &&
+                prefs.accentColor == AppAccentColor.PURPLE
         }
+        val afterLight = runBlocking { dataStore.preferencesFlow.first() }
         assertEquals(AppThemeMode.LIGHT, afterLight.themeMode)
         assertEquals(AppAccentColor.PURPLE, afterLight.accentColor)
 

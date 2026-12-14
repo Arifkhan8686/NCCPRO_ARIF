@@ -19,6 +19,15 @@ object Cartoon3DCameraController {
         zoomDistance = (current.zoomDistance / zoomFactor.coerceIn(0.85f, 1.15f)).coerceIn(2.0f, 12.0f),
     ).clamped()
 
+    fun applyTwoFingerPan(
+        current: ThreeDSceneConfig,
+        dx: Float,
+        dy: Float,
+    ): ThreeDSceneConfig = current.copy(
+        panX = (current.panX + dx * 0.008f).coerceIn(-4f, 4f),
+        panY = (current.panY - dy * 0.008f).coerceIn(-3f, 3f),
+    ).clamped()
+
     fun resetCamera(current: ThreeDSceneConfig): ThreeDSceneConfig = current.copy(
         orbitYawDeg = -20f,
         orbitPitchDeg = 15f,

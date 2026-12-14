@@ -34,6 +34,7 @@ import androidx.navigation.navArgument
 import com.example.NccProApplication
 import com.example.cartoon.cartoonStudioDestination
 import com.example.threed.cartoon3DStudioDestination
+import com.example.threed.threeDStudioHubDestination
 import com.example.ui.exports.ExportHistoryScreen
 import com.example.ui.exports.ExportHistoryViewModel
 import com.example.ui.exports.ExportScreen
@@ -190,17 +191,9 @@ fun NccProAppShell() {
                                 )
                             },
                             onLaunchThreeDStudio = {
-                                homeViewModel.createProject(
-                                    title = "3D Animation Scene",
-                                    type = com.example.data.model.ProjectType.VIDEO,
-                                    aspectRatio = com.example.data.model.AspectRatioPreset.RATIO_9_16,
-                                    fps = 30,
-                                    isDraft = false,
-                                    workflowPreset = "3D Studio",
-                                    onCreated = { newProjectId ->
-                                        navController.navigate(NavRoutes.threeDStudioRoute(newProjectId))
-                                    },
-                                )
+                                navController.navigate(NavRoutes.THREED_STUDIO_HUB) {
+                                    launchSingleTop = true
+                                }
                             },
                         )
                     }
@@ -295,6 +288,11 @@ fun NccProAppShell() {
                         navController = navController,
                         projectRepository = app.projectRepository,
                         mediaImportManager = app.mediaImportManager,
+                    )
+
+                    threeDStudioHubDestination(
+                        navController = navController,
+                        projectRepository = app.projectRepository,
                     )
 
                     cartoon3DStudioDestination(

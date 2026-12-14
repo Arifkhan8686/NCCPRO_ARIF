@@ -131,10 +131,18 @@ fun Cartoon3DActionsPanel(
     selectedLayer: ThreeDLayerSpec?,
     activeLocalMs: Long,
     sceneDurationMs: Long,
+    isLooping: Boolean = true,
+    isReversed: Boolean = false,
+    hasCopiedKeyframe: Boolean = false,
+    onToggleLoop: () -> Unit = {},
+    onToggleReverse: () -> Unit = {},
     onSelectAction: (ThreeDActionPreset) -> Unit,
     onUpdateTiming: (startMs: Long, durationMs: Long) -> Unit,
     onJumpToKeyframe: (Long) -> Unit,
     onDeleteKeyframe: (Long) -> Unit,
+    onDuplicateKeyframe: (ThreeDKeyframe) -> Unit = {},
+    onCopyKeyframe: () -> Unit = {},
+    onPasteKeyframe: () -> Unit = {},
     onAddKeyframe: () -> Unit,
 ) {
     if (selectedLayer == null) {
@@ -143,7 +151,28 @@ fun Cartoon3DActionsPanel(
     }
 
     val currentAction = selectedLayer.actionAt(activeLocalMs)
-    Text("3D Animation Engine (12 Presets)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("3D Animation Engine (20 Presets)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioFilterChip(
+                label = if (isLooping) "Loop ON" else "Loop OFF",
+                selected = isLooping,
+                testTag = "threed_anim_loop_btn",
+                onClick = onToggleLoop,
+            )
+            StudioFilterChip(
+                label = if (isReversed) "Rev ON" else "Reverse",
+                selected = isReversed,
+                testTag = "threed_anim_reverse_btn",
+                onClick = onToggleReverse,
+            )
+        }
+    }
+
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ThreeDActionPreset.entries.forEach { act ->
             val sel = currentAction == act
@@ -170,13 +199,15 @@ fun Cartoon3DActionsPanel(
 
     val safeDur = sceneDurationMs.coerceAtLeast(1_000L)
     val maxStart = (selectedLayer.endMs - 500L).coerceAtLeast(0L)
+    val startFrame = (selectedLayer.startMs / Cartoon3DAnimationEngine.FRAME_DURATION_MS_30FPS).toInt()
+    val endFrame = (selectedLayer.endMs / Cartoon3DAnimationEngine.FRAME_DURATION_MS_30FPS).toInt()
     Text(
-        text = "Clip Timing: Start ${TimeFormatter.formatDuration(selectedLayer.startMs)} · End ${TimeFormatter.formatDuration(selectedLayer.endMs)} · Dur ${TimeFormatter.formatDuration(selectedLayer.durationMs)}",
+        text = "Frames: F${startFrame.toString().padStart(3, '0')}–F${endFrame.toString().padStart(3, '0')} · ${TimeFormatter.formatDuration(selectedLayer.startMs)}–${TimeFormatter.formatDuration(selectedLayer.endMs)} (${TimeFormatter.formatDuration(selectedLayer.durationMs)})",
         style = MaterialTheme.typography.labelMedium,
         color = ElectricCyan,
     )
     ThreeDAxisSliderRow(
-        label = "Start",
+        label = "Start F",
         value = selectedLayer.startMs / 1000f,
         range = 0f..(maxStart.coerceAtLeast(100L) / 1000f),
         tag = "threed_action_start_slider",
@@ -188,7 +219,7 @@ fun Cartoon3DActionsPanel(
         onUpdateTiming(ns, nd)
     }
     ThreeDAxisSliderRow(
-        label = "Duration",
+        label = "End Dur",
         value = selectedLayer.durationMs / 1000f,
         range = 0.5f..((safeDur - selectedLayer.startMs).coerceAtLeast(600L) / 1000f),
         tag = "threed_action_dur_slider",
@@ -215,6 +246,41 @@ fun Cartoon3DActionsPanel(
             Icon(Icons.Rounded.Add, contentDescription = null, tint = ProGold, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text("Add at ${TimeFormatter.formatTimecodePrecise(activeLocalMs)}", fontSize = 11.sp, color = ProGold)
+        }
+    }
+
+    // Keyframe Copy / Paste Clipboard Row
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(
+            onClick = onCopyKeyframe,
+            enabled = !selectedLayer.isLocked,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("threed_kf_copy_btn"),
+        ) {
+            Text("Copy KF @ Playhead", fontSize = 11.sp, color = ElectricCyan)
+        }
+        OutlinedButton(
+            onClick = onPasteKeyframe,
+            enabled = !selectedLayer.isLocked && hasCopiedKeyframe,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, if (hasCopiedKeyframe) ProGold.copy(alpha = 0.8f) else NavyBorder),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("threed_kf_paste_btn"),
+        ) {
+            Text(
+                text = if (hasCopiedKeyframe) "Paste KF Here" else "Paste KF (Empty)",
+                fontSize = 11.sp,
+                color = if (hasCopiedKeyframe) ProGold else TextMuted,
+            )
         }
     }
 
@@ -252,8 +318,20 @@ fun Cartoon3DActionsPanel(
                                 color = TextSecondary,
                             )
                         }
-                        IconButton(onClick = { onDeleteKeyframe(kf.timeMs) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete keyframe", tint = StatusCrimson)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { onDuplicateKeyframe(kf) },
+                                enabled = !selectedLayer.isLocked,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("threed_kf_dup_${kf.timeMs}"),
+                            ) {
+                                Text("Dup", fontSize = 10.sp, color = ElectricCyan)
+                            }
+                            IconButton(onClick = { onDeleteKeyframe(kf.timeMs) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete keyframe", tint = StatusCrimson)
+                            }
                         }
                     }
                 }

@@ -450,16 +450,22 @@ object ThreeDRenderer {
             ThreeDLightingPreset.DAYLIGHT -> width * 0.78f
             ThreeDLightingPreset.SUNSET -> width * 0.25f
             ThreeDLightingPreset.SPOTLIGHT -> width * 0.50f
+            ThreeDLightingPreset.STUDIO -> width * 0.50f
+            ThreeDLightingPreset.NIGHT -> width * 0.72f
         }
         val glowY = when (lighting) {
             ThreeDLightingPreset.DAYLIGHT -> height * 0.18f
             ThreeDLightingPreset.SUNSET -> height * 0.52f
             ThreeDLightingPreset.SPOTLIGHT -> height * 0.14f
+            ThreeDLightingPreset.STUDIO -> height * 0.22f
+            ThreeDLightingPreset.NIGHT -> height * 0.16f
         }
         val glowColor = when (lighting) {
             ThreeDLightingPreset.DAYLIGHT -> Color.argb(88, 255, 250, 225)
             ThreeDLightingPreset.SUNSET -> Color.argb(118, 255, 165, 72)
             ThreeDLightingPreset.SPOTLIGHT -> Color.argb(88, 41, 121, 255)
+            ThreeDLightingPreset.STUDIO -> Color.argb(82, 0, 229, 255)
+            ThreeDLightingPreset.NIGHT -> Color.argb(74, 96, 165, 250)
         }
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
@@ -534,9 +540,20 @@ object ThreeDRenderer {
                 customBackgroundUri = sceneConfig.customBackgroundUri,
                 context = context,
             )
+            if (!env.isGreenScreen && (sceneConfig.worldConfig.customSkyEnabled || sceneConfig.worldConfig.cloudDensity > 0)) {
+                ThreeDPart2VisualEngine.drawCustomSkyAndClouds(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    world = sceneConfig.worldConfig,
+                    timeSec = timeSec,
+                )
+            }
         }
 
         val activeVisibleLayers = layers.filter { it.isVisible && it.isActiveAt(globalTimeMs) }
+        val activeCamRig = sceneConfig.multiCamera.activeCamera
+        val (shakeX, shakeY) = ThreeDPart2VisualEngine.computeCameraShakeOffsets(activeCamRig, timeSec)
 
         // Phase 10: Camera Focus target (explicit focus layer > selected layer > first active layer)
         val focusLayer = activeVisibleLayers.firstOrNull { it.layerId == sceneConfig.cameraFocusLayerId }
@@ -545,9 +562,9 @@ object ThreeDRenderer {
         val focusPos = if (focusLayer != null) {
             val localMs = (globalTimeMs - focusLayer.startMs).coerceIn(0L, focusLayer.durationMs.coerceAtLeast(1L))
             val xf = focusLayer.evaluateTransformAt(localMs)
-            Vec3(xf.posX, xf.posY + 0.9f, xf.posZ)
+            Vec3(xf.posX + shakeX, xf.posY + 0.9f + shakeY, xf.posZ)
         } else {
-            Vec3(0f, 0.85f, 0f)
+            Vec3(shakeX, 0.85f + shakeY, 0f)
         }
 
         val camera = buildCamera(width, height, sceneConfig, focusPos, globalTimeMs)
@@ -556,7 +573,17 @@ object ThreeDRenderer {
         val allProjected = ArrayList<ProjectedTri>(900)
         var usedFallback = false
         val lightDir = lighting.lightDir.normalized()
-        val matFx = sceneConfig.materialEffects.clamped()
+        val renderCfg = sceneConfig.renderConfig.clamped()
+        val proPipe = sceneConfig.proPipeline.clamped()
+        val baseMatFx = sceneConfig.materialEffects.clamped()
+        val matFx = baseMatFx.copy(
+            ambientOcclusionEnabled = baseMatFx.ambientOcclusionEnabled && renderCfg.ambientOcclusionEnabled,
+            ambientOcclusionStrength = if (renderCfg.ambientOcclusionEnabled) {
+                max(baseMatFx.ambientOcclusionStrength, renderCfg.ambientOcclusionStrength)
+            } else {
+                0f
+            },
+        )
         val path = Path()
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val baseStrokePx = max(0.8f, min(width, height) * 0.0014f)
@@ -614,10 +641,18 @@ object ThreeDRenderer {
             allProjected.add(ProjectedTri(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, avgDepth, shaded, edgeColor, edgeWidth))
         }
 
+        val shadeMode = sceneConfig.viewportShadingMode
+        val isWireframe = shadeMode == ThreeDViewportShadingMode.WIREFRAME
+        val isSolidClay = shadeMode == ThreeDViewportShadingMode.SOLID
+
         // Phase 6: Project real 3D environment geometry when backdrop is shown (or non-studio/green-screen)
         if (drawBackdrop || env != ThreeDEnvironmentPreset.STUDIO) {
             val envTris = ThreeDEnvironmentAndObjectBuilder.buildEnvironmentTriangles(env, timeSec)
-            val envEdge = if (env.isGreenScreen) Color.TRANSPARENT else Color.argb(24, 10, 16, 30)
+            val envEdge = when {
+                env.isGreenScreen -> Color.TRANSPARENT
+                isWireframe -> Color.argb(135, 0, 229, 255)
+                else -> Color.argb(24, 10, 16, 30)
+            }
             envTris.forEach { tri ->
                 projectAndPush(
                     wa = tri.a,
@@ -625,11 +660,31 @@ object ThreeDRenderer {
                     wc = tri.c,
                     tri = tri,
                     edgeColor = envEdge,
-                    edgeWidth = baseStrokePx * 0.75f,
+                    edgeWidth = if (isWireframe) baseStrokePx * 0.95f else baseStrokePx * 0.75f,
                     materialType = Cartoon3DMaterialType.MATTE,
-                    surfaceAlpha = 1.0f,
+                    surfaceAlpha = if (isWireframe) 0.10f else 1.0f,
                     applyStylizedEffects = false,
                     depthBias = 0.04f,
+                )
+            }
+        }
+
+        // Part 2: World Builder procedural 3D terrain, mountains, water, trees, grass, buildings & roads
+        if (!env.isGreenScreen && sceneConfig.worldConfig.hasWorldElements) {
+            val worldTris = ThreeDPart2VisualEngine.buildWorldTriangles(sceneConfig.worldConfig, timeSec)
+            val worldEdge = if (isWireframe) Color.argb(135, 0, 229, 255) else Color.argb(26, 10, 16, 30)
+            worldTris.forEach { tri ->
+                projectAndPush(
+                    wa = tri.a,
+                    wb = tri.b,
+                    wc = tri.c,
+                    tri = tri,
+                    edgeColor = worldEdge,
+                    edgeWidth = baseStrokePx * 0.75f,
+                    materialType = Cartoon3DMaterialType.MATTE,
+                    surfaceAlpha = if (isWireframe) 0.12f else 1.0f,
+                    applyStylizedEffects = false,
+                    depthBias = 0.03f,
                 )
             }
         }
@@ -639,13 +694,37 @@ object ThreeDRenderer {
             drawPerspectiveStageGrid(canvas, camera, lighting)
         }
 
+        val layerLookup = activeVisibleLayers.associateBy { it.layerId }
+
         activeVisibleLayers.sortedBy { it.zOrder }.forEach { layer ->
             val localMs = (globalTimeMs - layer.startMs).coerceIn(0L, layer.durationMs.coerceAtLeast(1L))
-            val xf = layer.evaluateTransformAt(localMs)
+            val rawXf = layer.evaluateTransformAt(localMs)
+            val parentXf = layer.hierarchyMeta.parentLayerId?.let { pid ->
+                layerLookup[pid]?.let { pLayer ->
+                    val pLocal = (globalTimeMs - pLayer.startMs).coerceIn(0L, pLayer.durationMs.coerceAtLeast(1L))
+                    pLayer.evaluateTransformAt(pLocal)
+                }
+            }
+            val inheritedXf = if (parentXf != null) {
+                rawXf.copy(
+                    posX = rawXf.posX + parentXf.posX,
+                    posY = rawXf.posY + parentXf.posY,
+                    posZ = rawXf.posZ + parentXf.posZ,
+                    rotY = rawXf.rotY + parentXf.rotY,
+                )
+            } else {
+                rawXf
+            }
+            val xf = ThreeDPart2VisualEngine.applyPhysicsAndClothToTransform(
+                baseXf = inheritedXf,
+                vfx = sceneConfig.vfxPhysics,
+                animCfg = sceneConfig.animationEngine,
+                timeSec = timeSec,
+            )
             val activeAction = layer.actionAt(localMs)
 
-            // Phase 11 & 12: Ground contact shadow controlled by shadowsEnabled, shadowOpacity, and softShadowsEnabled
-            if (lightCfg.shadowsEnabled && !env.isGreenScreen) {
+            // Phase 11, 12 & Part 3: Ground contact shadow controlled by shadowsEnabled, renderConfig.shadowsRenderingEnabled, and softShadowsEnabled
+            if (lightCfg.shadowsEnabled && renderCfg.shadowsRenderingEnabled && !env.isGreenScreen && !isWireframe) {
                 drawGroundShadow(
                     canvas = canvas,
                     camera = camera,
@@ -656,7 +735,7 @@ object ThreeDRenderer {
                 )
             }
 
-            val (tris, fellBack) = buildModelTriangles(
+            val (rawTris, fellBack) = buildModelTriangles(
                 layer = layer,
                 action = activeAction,
                 timeSec = timeSec,
@@ -665,6 +744,11 @@ object ThreeDRenderer {
                 audioItems = audioItems,
             )
             if (fellBack) usedFallback = true
+            val tris = ThreeDPart2VisualEngine.applySurfaceMaterialToTriangles(
+                tris = rawTris,
+                surface = layer.surfaceMaterial,
+                timeSec = timeSec,
+            )
 
             val cosX = cos(xf.rotX * PI / 180.0).toFloat()
             val sinX = sin(xf.rotX * PI / 180.0).toFloat()
@@ -679,21 +763,29 @@ object ThreeDRenderer {
                 val z = v.z * xf.scaleZ
                 val y1 = y * cosX - z * sinX
                 val z1 = y * sinX + z * cosX
-                val x2 = x * cosY + z1 * sinY
-                val z2 = -x * sinY + z1 * cosY
+                val x2 = x * cosY + z1 * sySafe(sinY)
+                val z2 = -x * sySafe(sinY) + z1 * cosY
                 val x3 = x2 * cosZ - y1 * sinZ
                 val y3 = x2 * sinZ + y1 * cosZ
                 return Vec3(x3 + xf.posX, y3 + xf.posY, z2 + xf.posZ)
             }
 
-            val layerMaterial = layer.materialOverride ?: matFx.materialType
-            val layerAlpha = if (layerMaterial == Cartoon3DMaterialType.TRANSPARENT) {
-                (layer.opacity * matFx.transparencyAlpha).coerceIn(0.16f, 0.92f)
-            } else {
-                layer.opacity.coerceIn(0.16f, 1.0f)
+            val layerMaterial = when {
+                isSolidClay -> Cartoon3DMaterialType.MATTE
+                else -> layer.materialOverride ?: matFx.materialType
+            }
+            val surfaceOpacityMul = (1f - layer.surfaceMaterial.transparency).coerceIn(0.18f, 1.0f)
+            val layerAlpha = when {
+                isWireframe -> 0.14f
+                isSolidClay -> 1.0f
+                layerMaterial == Cartoon3DMaterialType.TRANSPARENT ->
+                    (layer.opacity * matFx.transparencyAlpha * surfaceOpacityMul).coerceIn(0.16f, 0.92f)
+                else -> (layer.opacity * surfaceOpacityMul).coerceIn(0.16f, 1.0f)
             }
 
             val edgeColor = when {
+                isWireframe -> if (layer.layerId == selectedLayerId) Color.argb(235, 245, 197, 66) else Color.argb(215, 0, 229, 255)
+                isSolidClay -> if (layer.layerId == selectedLayerId) Color.argb(92, 245, 197, 66) else Color.argb(26, 15, 23, 42)
                 layer.layerId == selectedLayerId -> Color.argb(92, 245, 197, 66)
                 matFx.outlineEffectEnabled -> {
                     val oc = matFx.outlineColorArgb.toInt()
@@ -703,22 +795,68 @@ object ThreeDRenderer {
                 else -> Color.TRANSPARENT
             }
             val edgeWidth = when {
+                isWireframe -> if (layer.layerId == selectedLayerId) baseStrokePx * 1.45f else baseStrokePx * 1.10f
+                isSolidClay -> if (layer.layerId == selectedLayerId) baseStrokePx * 1.25f else baseStrokePx * 0.70f
                 layer.layerId == selectedLayerId -> baseStrokePx * 1.35f
                 matFx.outlineEffectEnabled -> baseStrokePx * matFx.outlineThickness
                 else -> 0f
             }
 
+            val worldTris = ArrayList<Tri3D>(tris.size)
             tris.forEach { tri ->
+                val effTri = if (isSolidClay) {
+                    tri.copy(baseColor = Color.rgb(184, 198, 220), metallic = 0.08f, emissive = 0f, roughness = 0.85f)
+                } else {
+                    tri
+                }
+                worldTris.add(
+                    effTri.copy(
+                        a = toWorld(effTri.a),
+                        b = toWorld(effTri.b),
+                        c = toWorld(effTri.c),
+                    )
+                )
+            }
+
+            // Part 3: Procedural Geometry Nodes & Node Editor displacement
+            val finalWorldTris = ThreeDPart3VisualEngine.applyGeometryNodes(
+                worldTris = worldTris,
+                pro = proPipe,
+                timeSec = timeSec,
+            )
+
+            // Part 3: Planar Floor Reflections (disabled on Green Screen & Wireframe)
+            if (renderCfg.reflectionEnabled && !env.isGreenScreen && !isWireframe) {
+                val reflAlpha = (renderCfg.reflectionStrength * 0.44f * layerAlpha).coerceIn(0.12f, 0.48f)
+                val reflTris = ThreeDPart3VisualEngine.buildPlanarReflectionTriangles(finalWorldTris, renderCfg)
+                reflTris.forEach { rTri ->
+                    projectAndPush(
+                        wa = rTri.a,
+                        wb = rTri.b,
+                        wc = rTri.c,
+                        tri = rTri,
+                        edgeColor = Color.TRANSPARENT,
+                        edgeWidth = 0f,
+                        materialType = Cartoon3DMaterialType.GLOSSY,
+                        surfaceAlpha = reflAlpha,
+                        applyStylizedEffects = false,
+                        depthBias = 0.06f,
+                    )
+                }
+            }
+
+            val compAlpha = (layerAlpha * proPipe.sceneCompositingAlphaBlend).coerceIn(0.16f, 1.0f)
+            finalWorldTris.forEach { wTri ->
                 projectAndPush(
-                    wa = toWorld(tri.a),
-                    wb = toWorld(tri.b),
-                    wc = toWorld(tri.c),
-                    tri = tri,
+                    wa = wTri.a,
+                    wb = wTri.b,
+                    wc = wTri.c,
+                    tri = wTri,
                     edgeColor = edgeColor,
                     edgeWidth = edgeWidth,
                     materialType = layerMaterial,
-                    surfaceAlpha = layerAlpha,
-                    applyStylizedEffects = true,
+                    surfaceAlpha = compAlpha,
+                    applyStylizedEffects = !isSolidClay && !isWireframe,
                 )
             }
         }
@@ -734,8 +872,10 @@ object ThreeDRenderer {
             path.lineTo(t.x1, t.y1)
             path.lineTo(t.x2, t.y2)
             path.close()
-            fillPaint.color = t.shadedColor
-            canvas.drawPath(path, fillPaint)
+            if (!isWireframe || Color.alpha(t.shadedColor) > 8) {
+                fillPaint.color = t.shadedColor
+                canvas.drawPath(path, fillPaint)
+            }
             if (t.edgeColor != Color.TRANSPARENT && t.edgeWidth > 0.05f) {
                 strokePaint.color = t.edgeColor
                 strokePaint.strokeWidth = t.edgeWidth
@@ -743,8 +883,86 @@ object ThreeDRenderer {
             }
         }
 
+        // Section 5: Draw 3D Skeleton / Bone / IK-FK overlay above shaded geometry
+        activeVisibleLayers.sortedBy { it.zOrder }.forEach { layer ->
+            if (layer.rigSpec.hasSkeleton && layer.rigSpec.showBonesOverlay) {
+                val localMs = (globalTimeMs - layer.startMs).coerceIn(0L, layer.durationMs.coerceAtLeast(1L))
+                val xf = layer.evaluateTransformAt(localMs)
+                val cosX = cos(xf.rotX * PI / 180.0).toFloat()
+                val sinX = sin(xf.rotX * PI / 180.0).toFloat()
+                val cosY = cos(xf.rotY * PI / 180.0).toFloat()
+                val sinY = sin(xf.rotY * PI / 180.0).toFloat()
+                val cosZ = cos(xf.rotZ * PI / 180.0).toFloat()
+                val sinZ = sin(xf.rotZ * PI / 180.0).toFloat()
+                ThreeDMeshModelingEngine.drawSkeletonOverlay(
+                    canvas = canvas,
+                    rig = layer.rigSpec,
+                    projectWorld = { v ->
+                        val sx = v.x * xf.scaleX; val sy = v.y * xf.scaleY; val sz = v.z * xf.scaleZ
+                        val y1 = sy * cosX - sz * sinX; val z1 = sy * sinX + sz * cosX
+                        val x2 = sx * cosY + z1 * sinY; val z2 = -sx * sinY + z1 * cosY
+                        val x3 = x2 * cosZ - y1 * sinZ; val y3 = x2 * sinZ + y1 * cosZ
+                        camera.project(Vec3(x3 + xf.posX, y3 + xf.posY, z2 + xf.posZ))
+                    },
+                )
+            }
+        }
+
+        // Part 2: Motion Path, Volumetric Lighting, VFX Particle/Weather/Fire/Explosion & Camera DOF overlays
+        if (!env.isGreenScreen) {
+            val selectedObj = activeVisibleLayers.firstOrNull { it.layerId == selectedLayerId }
+            ThreeDPart2VisualEngine.drawMotionPathAndTransformGizmo(
+                canvas = canvas,
+                selectedLayer = selectedObj,
+                animCfg = sceneConfig.animationEngine,
+                projectWorld = { v -> camera.project(v) },
+            )
+            ThreeDPart2VisualEngine.drawVolumetricLighting(
+                canvas = canvas,
+                width = width,
+                height = height,
+                advLight = sceneConfig.advancedLighting,
+            )
+            ThreeDPart2VisualEngine.drawVfxParticlesOverlay(
+                canvas = canvas,
+                width = width,
+                height = height,
+                vfx = sceneConfig.vfxPhysics,
+                globalTimeMs = globalTimeMs,
+            )
+            ThreeDPart2VisualEngine.drawCameraDofOverlay(
+                canvas = canvas,
+                width = width,
+                height = height,
+                camRig = activeCamRig,
+            )
+            // Part 3: Motion Blur, Compositor Bloom/Vignette/Chromatic, Color Management & Motion Tracking
+            ThreeDPart3VisualEngine.drawPostRenderAndProOverlays(
+                canvas = canvas,
+                width = width,
+                height = height,
+                renderCfg = renderCfg,
+                pro = proPipe,
+                timeSec = timeSec,
+            )
+        }
+
+        // Section 1: Draw live Blender-style 3D XYZ Orientation Axis Gizmo in Viewport
+        if (drawBackdrop && !env.isGreenScreen) {
+            ThreeDMeshModelingEngine.drawAxisGizmo3D(
+                canvas = canvas,
+                width = width,
+                height = height,
+                right = camera.right,
+                up = camera.up,
+                forward = camera.forward,
+            )
+        }
+
         return usedFallback
     }
+
+    private fun sySafe(v: Float): Float = v
 
     /**
      * Convenience wrapper for rendering a single 3D timeline layer inside VideoPreviewStage or VideoRenderer.
@@ -770,6 +988,112 @@ object ThreeDRenderer {
             drawBackdrop = spec.sceneConfig.showBackdrop,
             audioItems = audioItems,
         )
+    }
+
+    /**
+     * PART 3: Extracts world-space triangles from all active visible 3D layers (with transforms,
+     * surface materials, and Geometry Nodes applied) for real OBJ / STL / GLTF / GLB / FBX exports.
+     */
+    internal fun extractSceneWorldTriangles(
+        layers: List<ThreeDLayerSpec>,
+        sceneConfig: ThreeDSceneConfig,
+        globalTimeMs: Long,
+        context: Context? = null,
+        audioItems: List<TimelineTrackItemEntity> = emptyList(),
+    ): List<Tri3D> {
+        val timeSec = globalTimeMs / 1000f
+        val proPipe = sceneConfig.proPipeline.clamped()
+        val visibleLayers = layers.filter { it.isVisible }
+        val targetLayers = visibleLayers.ifEmpty { layers }
+        val layerLookup = targetLayers.associateBy { it.layerId }
+        val result = ArrayList<Tri3D>(640)
+
+        targetLayers.sortedBy { it.zOrder }.forEach { layer ->
+            val localMs = (globalTimeMs - layer.startMs).coerceIn(0L, layer.durationMs.coerceAtLeast(1L))
+            val rawXf = layer.evaluateTransformAt(localMs)
+            val parentXf = layer.hierarchyMeta.parentLayerId?.let { pid ->
+                layerLookup[pid]?.let { pLayer ->
+                    val pLocal = (globalTimeMs - pLayer.startMs).coerceIn(0L, pLayer.durationMs.coerceAtLeast(1L))
+                    pLayer.evaluateTransformAt(pLocal)
+                }
+            }
+            val inheritedXf = if (parentXf != null) {
+                rawXf.copy(
+                    posX = rawXf.posX + parentXf.posX,
+                    posY = rawXf.posY + parentXf.posY,
+                    posZ = rawXf.posZ + parentXf.posZ,
+                    rotY = rawXf.rotY + parentXf.rotY,
+                )
+            } else {
+                rawXf
+            }
+            val xf = ThreeDPart2VisualEngine.applyPhysicsAndClothToTransform(
+                baseXf = inheritedXf,
+                vfx = sceneConfig.vfxPhysics,
+                animCfg = sceneConfig.animationEngine,
+                timeSec = timeSec,
+            )
+            val activeAction = layer.actionAt(localMs)
+            val (rawTris, _) = buildModelTriangles(
+                layer = layer,
+                action = activeAction,
+                timeSec = timeSec,
+                globalTimeMs = globalTimeMs,
+                context = context,
+                audioItems = audioItems,
+            )
+            val tris = ThreeDPart2VisualEngine.applySurfaceMaterialToTriangles(
+                tris = rawTris,
+                surface = layer.surfaceMaterial,
+                timeSec = timeSec,
+            )
+            val cosX = cos(xf.rotX * PI / 180.0).toFloat()
+            val sinX = sin(xf.rotX * PI / 180.0).toFloat()
+            val cosY = cos(xf.rotY * PI / 180.0).toFloat()
+            val sinY = sin(xf.rotY * PI / 180.0).toFloat()
+            val cosZ = cos(xf.rotZ * PI / 180.0).toFloat()
+            val sinZ = sin(xf.rotZ * PI / 180.0).toFloat()
+
+            fun toWorld(v: Vec3): Vec3 {
+                val x = v.x * xf.scaleX
+                val y = v.y * xf.scaleY
+                val z = v.z * xf.scaleZ
+                val y1 = y * cosX - z * sinX
+                val z1 = y * sinX + z * cosX
+                val x2 = x * cosY + z1 * sinY
+                val z2 = -x * sinY + z1 * cosY
+                val x3 = x2 * cosZ - y1 * sinZ
+                val y3 = x2 * sinZ + y1 * cosZ
+                return Vec3(x3 + xf.posX, y3 + xf.posY, z2 + xf.posZ)
+            }
+
+            val layerWorld = tris.map { tri ->
+                tri.copy(a = toWorld(tri.a), b = toWorld(tri.b), c = toWorld(tri.c))
+            }
+            result.addAll(ThreeDPart3VisualEngine.applyGeometryNodes(layerWorld, proPipe, timeSec))
+        }
+
+        if (result.isEmpty()) {
+            // Ensure exported 3D mesh files always contain valid geometry even on an empty stage
+            val fallbackCube = ThreeDLayerSpec(
+                layerId = "fallback_export_cube",
+                modelPreset = ThreeDModelPreset.OBJECT_3D,
+                objectType = ThreeDObjectType.CUBE,
+                primaryColorArgb = 0xFF2979FFL,
+                accentColorArgb = 0xFFF5C542L,
+            )
+            result.addAll(
+                buildModelTriangles(
+                    layer = fallbackCube,
+                    action = ThreeDActionPreset.IDLE,
+                    timeSec = timeSec,
+                    globalTimeMs = globalTimeMs,
+                    context = context,
+                    audioItems = emptyList(),
+                ).first
+            )
+        }
+        return result
     }
 
     /**
@@ -802,6 +1126,9 @@ object ThreeDRenderer {
             ThreeDCameraMode.FRONT -> {
                 Quad(0f, 4f, evalCam.zoomDistance, baseCenter)
             }
+            ThreeDCameraMode.BACK -> {
+                Quad(180f, 6f, evalCam.zoomDistance, baseCenter)
+            }
             ThreeDCameraMode.SIDE -> {
                 Quad(90f, 6f, evalCam.zoomDistance, baseCenter)
             }
@@ -814,6 +1141,12 @@ object ThreeDRenderer {
             }
             ThreeDCameraMode.FOLLOW -> {
                 Quad(evalCam.yawDeg, evalCam.pitchDeg, evalCam.zoomDistance.coerceAtMost(7.5f), pannedFocus)
+            }
+            ThreeDCameraMode.CINEMATIC -> {
+                val arcYaw = evalCam.yawDeg + sin(tSec * 0.55f) * 34f
+                val cranePitch = (evalCam.pitchDeg + cos(tSec * 0.42f) * 10f).coerceIn(-12f, 52f)
+                val dolly = (evalCam.zoomDistance - sin(tSec * 0.65f) * 0.9f).coerceIn(2.4f, 12.0f)
+                Quad(arcYaw, cranePitch, dolly, pannedFocus)
             }
         }
 
@@ -837,7 +1170,9 @@ object ThreeDRenderer {
         val right = (baseRight * cosR + baseUp * sinR).normalized()
         val up = (baseUp * cosR - baseRight * sinR).normalized()
 
-        val fovRad = 48.0 * PI / 180.0
+        val focalMm = config.proPipeline.cameraFocalLengthMm.coerceIn(16f, 135f)
+        val fovDeg = (48.0 * (35.0 / focalMm.toDouble())).coerceIn(18.0, 82.0)
+        val fovRad = fovDeg * PI / 180.0
         val focal = (min(width, height) * 0.5f) / tan(fovRad * 0.5).toFloat()
         val isOrtho = config.cameraMode == ThreeDCameraMode.ORTHOGRAPHIC
         val orthoScale = (min(width, height) * 0.92f) / dist.coerceAtLeast(1.8f)
@@ -902,6 +1237,8 @@ object ThreeDRenderer {
             ThreeDLightingPreset.SPOTLIGHT -> 165f
             ThreeDLightingPreset.SUNSET -> 140f
             ThreeDLightingPreset.DAYLIGHT -> 120f
+            ThreeDLightingPreset.STUDIO -> 132f
+            ThreeDLightingPreset.NIGHT -> 185f
         }
         val shadowAlpha = (baseAlpha * shadowOpacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 220)
         if (shadowAlpha <= 2) return
@@ -1101,7 +1438,7 @@ object ThreeDRenderer {
         val darkMetal = Color.rgb(24, 34, 58)
         val lightNeutral = Color.rgb(228, 236, 248)
 
-        // Phase 8 procedural action offsets (all 12 presets)
+        // Phase 4 & 8 procedural action offsets (all 20 presets)
         val bobY = when (action) {
             ThreeDActionPreset.IDLE -> sin(timeSec * 2.4f) * 0.04f
             ThreeDActionPreset.WALK -> abs(sin(timeSec * 6.0f)) * 0.09f
@@ -1118,6 +1455,14 @@ object ThreeDRenderer {
             }
             ThreeDActionPreset.TURN -> sin(timeSec * 3.0f) * 0.03f
             ThreeDActionPreset.TALK -> abs(sin(timeSec * 5.2f)) * 0.04f
+            ThreeDActionPreset.SIT -> -0.22f
+            ThreeDActionPreset.STAND -> sin(timeSec * 1.6f) * 0.015f
+            ThreeDActionPreset.LAUGH -> abs(sin(timeSec * 13f)) * 0.07f
+            ThreeDActionPreset.CRY -> sin(timeSec * 8f) * 0.025f - 0.04f
+            ThreeDActionPreset.ANGRY -> abs(sin(timeSec * 11f)) * 0.04f
+            ThreeDActionPreset.HAPPY -> abs(sin(timeSec * 6.4f)) * 0.16f
+            ThreeDActionPreset.SAD -> -0.05f
+            ThreeDActionPreset.CUSTOM -> sin(timeSec * 4.2f) * 0.08f
         }
         val bodyYaw = when (action) {
             ThreeDActionPreset.DANCE -> sin(timeSec * 3.6f) * 26f
@@ -1126,6 +1471,8 @@ object ThreeDRenderer {
             ThreeDActionPreset.SHAKE -> sin(timeSec * 28f) * 16f
             ThreeDActionPreset.TURN -> (timeSec * 90f) % 360f
             ThreeDActionPreset.TALK -> sin(timeSec * 3.0f) * 8f
+            ThreeDActionPreset.HAPPY -> sin(timeSec * 4.5f) * 14f
+            ThreeDActionPreset.CUSTOM -> sin(timeSec * 2.5f) * 20f
             else -> 0f
         }
         val bodyTiltZ = when (action) {
@@ -1134,6 +1481,8 @@ object ThreeDRenderer {
             ThreeDActionPreset.SHAKE -> sin(timeSec * 28f) * 10f
             ThreeDActionPreset.FLY -> sin(timeSec * 2.4f) * 10f
             ThreeDActionPreset.FALL -> 20f
+            ThreeDActionPreset.CRY -> 6f
+            ThreeDActionPreset.SAD -> 7f
             else -> 0f
         }
 
@@ -1167,19 +1516,33 @@ object ThreeDRenderer {
             return buildPrismTrophy(primary, accent, darkMetal, timeSec, bobY, bodyYaw) to true
         }
 
-        val tris = when (layer.modelPreset) {
-            ThreeDModelPreset.CARTOON_CHARACTER -> ThreeDCharacterMeshBuilder.buildCartoonCharacter(
-                layer = layer,
-                action = action,
-                timeSec = timeSec,
-                globalTimeMs = globalTimeMs,
-                audioItems = audioItems,
-            )
-            ThreeDModelPreset.OBJECT_3D -> ThreeDEnvironmentAndObjectBuilder.buildObjectTriangles(
-                layer = layer,
-                action = action,
-                timeSec = timeSec,
-            )
+        val baseTris = when (layer.modelPreset) {
+            ThreeDModelPreset.CARTOON_CHARACTER -> {
+                val body = ThreeDCharacterMeshBuilder.buildCartoonCharacter(
+                    layer = layer,
+                    action = action,
+                    timeSec = timeSec,
+                    globalTimeMs = globalTimeMs,
+                    audioItems = audioItems,
+                )
+                val animalExtras = ThreeDMeshModelingEngine.buildAnimalCharacterFeatures(
+                    cfg = layer.characterConfig,
+                    timeSec = timeSec,
+                )
+                if (animalExtras.isEmpty()) body else body + animalExtras
+            }
+            ThreeDModelPreset.OBJECT_3D -> {
+                val primOverride = layer.meshModifier.primitiveOverride
+                if (primOverride != null && primOverride != ThreeDMeshPrimitive.CUSTOM_MESH) {
+                    ThreeDMeshModelingEngine.buildPrimitiveTriangles(primOverride, primary, accent)
+                } else {
+                    ThreeDEnvironmentAndObjectBuilder.buildObjectTriangles(
+                        layer = layer,
+                        action = action,
+                        timeSec = timeSec,
+                    )
+                }
+            }
             ThreeDModelPreset.CYBER_BOT -> buildHumanoidRig(
                 primary = primary,
                 accent = accent,
@@ -1208,7 +1571,9 @@ object ThreeDRenderer {
             ThreeDModelPreset.PRISM_TROPHY -> buildPrismTrophy(primary, accent, darkMetal, timeSec, bobY, bodyYaw)
             ThreeDModelPreset.CUSTOM_GLTF -> buildPrismTrophy(primary, accent, darkMetal, timeSec, bobY, bodyYaw)
         }
-        return tris to false
+        val modifiedTris = ThreeDMeshModelingEngine.applyMeshModifiers(baseTris, layer.meshModifier, accent)
+        val riggedTris = ThreeDMeshModelingEngine.applyRigDeformation(modifiedTris, layer.rigSpec)
+        return riggedTris to false
     }
 
     private fun buildHumanoidRig(

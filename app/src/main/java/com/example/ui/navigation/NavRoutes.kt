@@ -23,6 +23,7 @@ object NavRoutes {
     const val EXPORT = "export/{projectId}"
     const val CARTOON_STUDIO = "cartoon_studio/{projectId}"
     const val THREED_STUDIO = "threed_studio/{projectId}"
+    const val THREED_STUDIO_HUB = "threed_studio_hub"
 
     fun workspaceRoute(projectId: Long): String = "workspace/$projectId"
     fun aiStudioRoute(toolId: String = "hub"): String = "ai_studio/$toolId"

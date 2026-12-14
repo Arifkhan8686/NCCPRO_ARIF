@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -15,8 +16,10 @@ import com.example.media.export.OutroBackgroundStyle
 import com.example.media.export.OutroConfig
 import com.example.ui.theme.AppAccentColor
 import com.example.ui.theme.AppThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.studioSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "ncc_pro_settings"
@@ -84,64 +87,70 @@ class UserPreferencesDataStore(private val context: Context) {
         )
     }
 
+    private suspend fun editPreferences(transform: (MutablePreferences) -> Unit) {
+        withContext(Dispatchers.IO) {
+            context.studioSettingsDataStore.edit(transform)
+        }
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
-        context.studioSettingsDataStore.edit { it[Keys.THEME_MODE] = mode.id }
+        editPreferences { it[Keys.THEME_MODE] = mode.id }
     }
 
     suspend fun setAccentColor(accent: AppAccentColor) {
-        context.studioSettingsDataStore.edit { it[Keys.ACCENT_COLOR] = accent.id }
+        editPreferences { it[Keys.ACCENT_COLOR] = accent.id }
     }
 
     suspend fun setDefaultAspectRatio(ratio: AspectRatioPreset) {
-        context.studioSettingsDataStore.edit { it[Keys.DEFAULT_RATIO] = ratio.id }
+        editPreferences { it[Keys.DEFAULT_RATIO] = ratio.id }
     }
 
     suspend fun setDefaultResolution(resolution: ExportResolution) {
-        context.studioSettingsDataStore.edit { it[Keys.DEFAULT_RESOLUTION] = resolution.id }
+        editPreferences { it[Keys.DEFAULT_RESOLUTION] = resolution.id }
     }
 
     suspend fun setDefaultFps(fps: Int) {
-        context.studioSettingsDataStore.edit { it[Keys.DEFAULT_FPS] = fps }
+        editPreferences { it[Keys.DEFAULT_FPS] = fps }
     }
 
     suspend fun setAutoSaveEnabled(enabled: Boolean) {
-        context.studioSettingsDataStore.edit { it[Keys.AUTO_SAVE] = enabled }
+        editPreferences { it[Keys.AUTO_SAVE] = enabled }
     }
 
     suspend fun setTimelineHapticsEnabled(enabled: Boolean) {
-        context.studioSettingsDataStore.edit { it[Keys.HAPTICS] = enabled }
+        editPreferences { it[Keys.HAPTICS] = enabled }
     }
 
     suspend fun setHardwareAccelerationEnabled(enabled: Boolean) {
-        context.studioSettingsDataStore.edit { it[Keys.HW_ACCEL] = enabled }
+        editPreferences { it[Keys.HW_ACCEL] = enabled }
     }
 
     suspend fun setOutroEnabled(enabled: Boolean) {
-        context.studioSettingsDataStore.edit { it[Keys.OUTRO_ENABLED] = true }
+        editPreferences { it[Keys.OUTRO_ENABLED] = true }
     }
 
     suspend fun setOutroDurationSeconds(seconds: Int) {
-        context.studioSettingsDataStore.edit { it[Keys.OUTRO_DURATION_SEC] = OutroConfig.MANDATORY_DURATION_SECONDS }
+        editPreferences { it[Keys.OUTRO_DURATION_SEC] = OutroConfig.MANDATORY_DURATION_SECONDS }
     }
 
     suspend fun setOutroBrandingText(primary: String, subtitle: String) {
-        context.studioSettingsDataStore.edit {
+        editPreferences {
             it[Keys.OUTRO_PRIMARY_TEXT] = primary
             it[Keys.OUTRO_SUBTITLE_TEXT] = subtitle
         }
     }
 
     suspend fun setOutroBackgroundStyle(style: OutroBackgroundStyle) {
-        context.studioSettingsDataStore.edit { it[Keys.OUTRO_BACKGROUND] = style.id }
+        editPreferences { it[Keys.OUTRO_BACKGROUND] = style.id }
     }
 
     suspend fun setOutroAnimationStyle(style: OutroAnimationStyle) {
-        context.studioSettingsDataStore.edit { it[Keys.OUTRO_ANIMATION] = style.id }
+        editPreferences { it[Keys.OUTRO_ANIMATION] = style.id }
     }
 
     suspend fun updateOutroConfig(config: OutroConfig) {
         val enforced = config.enforced()
-        context.studioSettingsDataStore.edit {
+        editPreferences {
             it[Keys.OUTRO_ENABLED] = true
             it[Keys.OUTRO_DURATION_SEC] = OutroConfig.MANDATORY_DURATION_SECONDS
             it[Keys.OUTRO_PRIMARY_TEXT] = enforced.primaryText

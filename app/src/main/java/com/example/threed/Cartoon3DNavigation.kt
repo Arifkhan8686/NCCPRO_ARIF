@@ -18,13 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Publish
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -80,6 +80,26 @@ import com.example.ui.theme.TextSecondary
  * PHASE 15: Modular Navigation destination registration for 3D Cartoon Animation Studio
  * inside NCC PRO's primary NavGraph.
  */
+fun NavGraphBuilder.threeDStudioHubDestination(
+    navController: NavController,
+    projectRepository: ProjectRepository,
+) {
+    composable(route = NavRoutes.THREED_STUDIO_HUB) {
+        ThreeDStudioHubScreen(
+            projectRepository = projectRepository,
+            initialProjectId = null,
+            startOnDashboard = true,
+            onExitStudio = { navController.popBackStack() },
+            onOpenFullExport = { exportProjectId ->
+                navController.navigate(NavRoutes.exportRoute(exportProjectId))
+            },
+            onOpenAiStudio = {
+                navController.navigate(NavRoutes.aiStudioRoute("hub"))
+            },
+        )
+    }
+}
+
 fun NavGraphBuilder.cartoon3DStudioDestination(
     navController: NavController,
     projectRepository: ProjectRepository,
@@ -89,17 +109,16 @@ fun NavGraphBuilder.cartoon3DStudioDestination(
         arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
     ) { entry ->
         val projectId = entry.arguments?.getLong("projectId") ?: return@composable
-        Cartoon3DStudioScreen(
-            projectId = projectId,
+        ThreeDStudioHubScreen(
             projectRepository = projectRepository,
-            onNavigateBack = { navController.popBackStack() },
-            onOpenWorkspace = { targetId ->
-                navController.navigate(NavRoutes.workspaceRoute(targetId)) {
-                    launchSingleTop = true
-                }
-            },
-            onOpenExport = { exportProjectId ->
+            initialProjectId = projectId,
+            startOnDashboard = false,
+            onExitStudio = { navController.popBackStack() },
+            onOpenFullExport = { exportProjectId ->
                 navController.navigate(NavRoutes.exportRoute(exportProjectId))
+            },
+            onOpenAiStudio = {
+                navController.navigate(NavRoutes.aiStudioRoute("hub"))
             },
         )
     }
@@ -238,7 +257,7 @@ fun Cartoon3DExportSheetContent(
             }
         }
 
-        // Resolution Selector: 720p, 1080p, 1440p
+        // Resolution Selector: 720p, 1080p, 1440p, 2160p (4K)
         Text("Resolution", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Cartoon3DExportConfig.supportedResolutions.forEach { res ->
@@ -247,6 +266,7 @@ fun Cartoon3DExportSheetContent(
                     ExportResolution.HD_720P -> "720p HD" to "720p"
                     ExportResolution.FHD_1080P -> "1080p Full HD" to "1080p"
                     ExportResolution.QHD_2K -> "1440p QHD" to "1440p"
+                    ExportResolution.UHD_4K -> "2160p 4K" to "2160p"
                     else -> res.shortLabel to res.id
                 }
                 FilterChip(
@@ -261,7 +281,7 @@ fun Cartoon3DExportSheetContent(
             }
         }
 
-        // Frame Rate Selector: 30 FPS / 60 FPS
+        // Frame Rate Selector: 24 FPS / 30 FPS / 60 FPS
         Text("Frame Rate", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Cartoon3DExportConfig.supportedFrameRates.forEach { fps ->
@@ -505,7 +525,7 @@ fun Cartoon3DExportSheetContent(
                         .height(48.dp)
                         .testTag("threed_open_export_studio_button"),
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Export Studio", color = ElectricCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }

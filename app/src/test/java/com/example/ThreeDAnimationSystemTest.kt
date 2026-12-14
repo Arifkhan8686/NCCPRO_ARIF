@@ -66,10 +66,12 @@ import com.example.threed.ThreeDMouthStyle
 import com.example.threed.ThreeDNoseStyle
 import com.example.threed.ThreeDObjectType
 import com.example.threed.ThreeDRenderer
+import com.example.media.audio.SoundEffectSynthesizer
 import com.example.threed.ThreeDSceneConfig
 import com.example.threed.ThreeDShoeStyle
 import com.example.threed.ThreeDStudioScreen
 import com.example.threed.ThreeDTransform
+import com.example.threed.ThreeDViewportShadingMode
 import com.example.ui.theme.NccProTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -578,9 +580,9 @@ class ThreeDAnimationSystemTest {
             }
         }
 
-        // Phase 7 & 8: All 11 real 3D object types + all 12 animation presets + active window timing
-        assertEquals(11, ThreeDObjectType.entries.size)
-        assertEquals(12, ThreeDActionPreset.entries.size)
+        // Phase 6 & 4: All 22 real 3D object types + all 20 animation presets + active window timing
+        assertEquals(22, ThreeDObjectType.entries.size)
+        assertEquals(20, ThreeDActionPreset.entries.size)
         ThreeDObjectType.entries.forEachIndexed { idx, objType ->
             val act = ThreeDActionPreset.entries[idx % ThreeDActionPreset.entries.size]
             val objLayer = ThreeDLayerSpec(
@@ -609,8 +611,9 @@ class ThreeDAnimationSystemTest {
             assertFalse("Object ${objType.label} with action ${act.label} should render natively", fellBack)
         }
 
-        // Phase 10 & 11: All 9 Camera Modes, Camera Keyframe Interpolation, Multi-Light Config & JSON Round-Trip
-        assertEquals(9, ThreeDCameraMode.entries.size)
+        // Phase 7: All 11 Camera Modes, 5 Lighting Presets, Camera Keyframe Interpolation & JSON Round-Trip
+        assertEquals(11, ThreeDCameraMode.entries.size)
+        assertEquals(5, ThreeDLightingPreset.entries.size)
         val sceneCfg = ThreeDSceneConfig(
             environmentPreset = ThreeDEnvironmentPreset.CITY,
             cameraMode = ThreeDCameraMode.ORTHOGRAPHIC,
@@ -793,10 +796,20 @@ class ThreeDAnimationSystemTest {
         assertEquals(2560, dims.width)
         assertEquals(1440, dims.height)
 
-        // Verify all 3 resolutions (720p, 1080p, 1440p) and all 3 aspect ratios (9:16, 16:9, 1:1)
-        assertEquals(3, Cartoon3DExportConfig.supportedResolutions.size)
+        // Verify all 4 resolutions (720p, 1080p, 1440p, 2160p 4K), 3 aspect ratios (9:16, 16:9, 1:1) & 3 FPS (24, 30, 60)
+        assertEquals(4, Cartoon3DExportConfig.supportedResolutions.size)
+        assertTrue(ExportResolution.UHD_4K in Cartoon3DExportConfig.supportedResolutions)
         assertEquals(3, Cartoon3DExportConfig.supportedAspectRatios.size)
-        assertEquals(listOf(30, 60), Cartoon3DExportConfig.supportedFrameRates)
+        assertEquals(listOf(24, 30, 60), Cartoon3DExportConfig.supportedFrameRates)
+
+        val uhd24Cfg = Cartoon3DExportConfig(
+            aspectRatio = AspectRatioPreset.RATIO_16_9,
+            resolution = ExportResolution.UHD_4K,
+            fps = 24,
+        )
+        assertEquals(3840, uhd24Cfg.resolveDimensions().width)
+        assertEquals(2160, uhd24Cfg.resolveDimensions().height)
+        assertEquals(24, uhd24Cfg.toExportSettings().fps)
 
         // Build real Media3 Composition via Cartoon3DExporter and confirm mandatory 3s outro clip is appended
         val projectId = repository.createProject(
@@ -903,9 +916,182 @@ class ThreeDAnimationSystemTest {
         composeRule.onNodeWithTag("threed_export_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("threed_export_ratio_16_9").performScrollTo().performClick()
         composeRule.onNodeWithTag("threed_export_res_1440p").performScrollTo().performClick()
+        composeRule.onNodeWithTag("threed_export_res_2160p").performScrollTo().performClick()
+        composeRule.onNodeWithTag("threed_export_fps_24").performScrollTo().performClick()
         composeRule.onNodeWithTag("threed_export_fps_60").performScrollTo().performClick()
         composeRule.onNodeWithTag("threed_export_outro_badge").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("threed_export_folder_path").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("threed_export_start_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun complete3DStudioRedesignPhases1To12WorkEndToEnd() = runBlocking {
+        // 1. Proportions (Arm, Leg, Hand, Foot), Eye Gaze (X/Y), Lip-Sync Offset & Shading Modes JSON round-trip
+        val upgradedChar = ThreeDCharacterConfig.fromStyle(ThreeDCharacterStyle.ANIME_CHARACTER).copy(
+            proportions = ThreeDBodyProportions(
+                heightScale = 1.1f,
+                headSizeScale = 1.2f,
+                torsoWidthScale = 1.05f,
+                armLengthScale = 1.35f,
+                legLengthScale = 1.25f,
+                handSizeScale = 1.40f,
+                footSizeScale = 1.30f,
+                characterScale = 1.15f,
+            ),
+            eyeLookX = 0.75f,
+            eyeLookY = -0.45f,
+            lipSync = ThreeDLipSyncConfig(
+                autoLipSyncEnabled = true,
+                talkingEnabled = true,
+                timingOffsetMs = -250L,
+            ),
+        )
+        val sceneCfg = ThreeDSceneConfig(
+            sceneName = "Hero Chase Scene",
+            environmentPreset = ThreeDEnvironmentPreset.CITY,
+            cameraMode = ThreeDCameraMode.CINEMATIC,
+            lightingPreset = ThreeDLightingPreset.NIGHT,
+            viewportShadingMode = ThreeDViewportShadingMode.WIREFRAME,
+            showBackdrop = true,
+        )
+        val spec = ThreeDLayerSpec(
+            layerId = "redesign_hero",
+            label = "Hero 3D",
+            modelPreset = ThreeDModelPreset.CARTOON_CHARACTER,
+            action = ThreeDActionPreset.SIT,
+            characterConfig = upgradedChar,
+            sceneConfig = sceneCfg,
+        )
+        val parsed = ThreeDLayerSpec.fromJsonString(spec.toJsonString(), startMs = 0L, durationMs = 8_000L)
+        assertNotNull(parsed)
+        assertEquals(1.35f, parsed!!.characterConfig.proportions.armLengthScale, 0.01f)
+        assertEquals(1.25f, parsed.characterConfig.proportions.legLengthScale, 0.01f)
+        assertEquals(1.40f, parsed.characterConfig.proportions.handSizeScale, 0.01f)
+        assertEquals(1.30f, parsed.characterConfig.proportions.footSizeScale, 0.01f)
+        assertEquals(0.75f, parsed.characterConfig.eyeLookX, 0.01f)
+        assertEquals(-0.45f, parsed.characterConfig.eyeLookY, 0.01f)
+        assertEquals(-250L, parsed.characterConfig.lipSync.timingOffsetMs)
+        assertEquals("Hero Chase Scene", parsed.sceneConfig.sceneName)
+        assertEquals(ThreeDViewportShadingMode.WIREFRAME, parsed.sceneConfig.viewportShadingMode)
+        assertEquals(ThreeDCameraMode.CINEMATIC, parsed.sceneConfig.cameraMode)
+        assertEquals(ThreeDLightingPreset.NIGHT, parsed.sceneConfig.lightingPreset)
+
+        // 2. Render all 3 shading modes (Material, Solid, Wireframe) + Back/Cinematic camera + Studio/Night lighting
+        ThreeDViewportShadingMode.entries.forEach { shading ->
+            val testCfg = parsed.sceneConfig.copy(viewportShadingMode = shading)
+            val (bmp, telemetry) = Cartoon3DRenderer.renderFrameToBitmap(
+                width = 320,
+                height = 220,
+                layers = listOf(parsed.copy(sceneConfig = testCfg)),
+                sceneConfig = testCfg,
+                globalTimeMs = 1_400L,
+            )
+            assertFalse(telemetry.usedFallbackMesh)
+            assertTrue(telemetry.triangleCount > 20)
+            bmp.recycle()
+        }
+
+        // 3. ViewModel: Undo/Redo, Loop/Reverse, Copy/Paste/Duplicate Keyframe, Clip Drag + Snap, Two-Finger Pan, Track Hide/Lock, Audio SFX
+        val projectId = repository.createProject(
+            title = "Redesign E2E",
+            projectType = ProjectType.VIDEO,
+            aspectRatio = AspectRatioPreset.RATIO_9_16,
+            targetFps = 24,
+            targetResolution = "2160p",
+        )
+        val vm = Cartoon3DViewModel(context, projectId, repository)
+        vm.addThreeDObject(ThreeDObjectType.CAR)
+        vm.addThreeDObject(ThreeDObjectType.CHAIR)
+        val afterAddCount = vm.uiState.value.layers.size
+        assertTrue(vm.uiState.value.canUndo)
+
+        vm.undo()
+        assertEquals(afterAddCount - 1, vm.uiState.value.layers.size)
+        assertTrue(vm.uiState.value.canRedo)
+
+        vm.redo()
+        assertEquals(afterAddCount, vm.uiState.value.layers.size)
+
+        // Loop & Reverse playback
+        vm.seekTo(2_000L)
+        vm.toggleReverse()
+        assertTrue(vm.uiState.value.isReversed)
+        vm.togglePlay()
+        vm.advancePlayback(500L)
+        assertEquals(1_500L, vm.uiState.value.playheadMs)
+        vm.toggleLoop() // disable loop
+        vm.advancePlayback(2_000L)
+        assertEquals(0L, vm.uiState.value.playheadMs)
+        assertFalse(vm.uiState.value.isPlaying)
+
+        // Copy / Paste / Duplicate Keyframe
+        vm.seekTo(1_000L)
+        vm.addKeyframeAtPlayhead()
+        vm.copyKeyframeAtPlayhead()
+        assertNotNull(vm.uiState.value.copiedKeyframe)
+        vm.seekTo(3_000L)
+        vm.pasteKeyframeAtPlayhead()
+        val kfsAfterPaste = vm.uiState.value.selectedLayer!!.keyframes
+        assertTrue(kfsAfterPaste.size >= 2)
+        vm.duplicateKeyframe(kfsAfterPaste.first())
+        assertTrue(vm.uiState.value.selectedLayer!!.keyframes.size >= 3)
+
+        // Clip Drag with 250ms Snap + Track Lock/Visibility
+        val targetLayer = vm.uiState.value.selectedLayer!!
+        vm.updateSelectedLayer { it.copy(durationMs = 4_000L) }
+        vm.dragClipStart(targetLayer.layerId, 1_120L) // snaps to 1_000L
+        assertEquals(1_000L, vm.uiState.value.selectedLayer!!.startMs)
+
+        vm.toggleTrackLock("object")
+        vm.dragClipStart(targetLayer.layerId, 2_000L) // blocked by locked object track
+        assertEquals(1_000L, vm.uiState.value.selectedLayer!!.startMs)
+        vm.toggleTrackLock("object")
+
+        vm.toggleTrackVisibility("object")
+        assertTrue(vm.uiState.value.viewportVisibleLayers.none { it.layerId == targetLayer.layerId })
+        vm.toggleTrackVisibility("object")
+
+        // Two-Finger Pan
+        val panBefore = vm.uiState.value.sceneConfig.panX
+        vm.applyCameraPan(100f, -50f)
+        assertTrue(vm.uiState.value.sceneConfig.panX > panBefore)
+
+        // Compose UI verification: Viewport quick toolbar, Collapsible Inspector, Undo/Redo, Audio Tab + Real SFX
+        composeRule.setContent {
+            NccProTheme {
+                Cartoon3DStudioScreen(
+                    projectId = projectId,
+                    projectRepository = repository,
+                    onNavigateBack = {},
+                    onOpenWorkspace = {},
+                    onOpenExport = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threed_autosave_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("threed_undo_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("threed_redo_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("threed_vp_view_back").performClick()
+        composeRule.onNodeWithTag("threed_vp_toolbar").performScrollToKey("wireframe")
+        composeRule.onNodeWithTag("threed_vp_shade_wireframe").performClick()
+        composeRule.onNodeWithTag("threed_vp_toolbar").performScrollToKey("solid")
+        composeRule.onNodeWithTag("threed_vp_shade_solid").performClick()
+        composeRule.onNodeWithTag("threed_vp_toolbar").performScrollToKey("material")
+        composeRule.onNodeWithTag("threed_vp_shade_material").performClick()
+
+        // Collapsible Inspector toggle
+        composeRule.onNodeWithTag("threed_inspector_collapse_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("threed_inspector_collapse_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Audio & Sound Design Tab
+        composeRule.onNodeWithTag("threed_tabs_row").performScrollTo().performScrollToKey("audio")
+        composeRule.onNodeWithTag("threed_tab_audio").performClick()
+        composeRule.onNodeWithTag("threed_audio_import_btn").performScrollTo().assertIsDisplayed()
+        val firstSfx = SoundEffectSynthesizer.catalog.first()
+        composeRule.onNodeWithTag("threed_audio_sfx_${firstSfx.id}").performScrollTo().performClick()
+        composeRule.waitForIdle()
     }
 }

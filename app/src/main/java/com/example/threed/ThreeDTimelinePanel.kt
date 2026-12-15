@@ -357,12 +357,12 @@ internal fun ThreeDTimelinePanel(
             }
         }
 
-        // 3. Multi-Track Header + Toggle
+        // 3. Multi-Track Header + Locked 3s Outro Indicator + Toggle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { tracksExpanded = !tracksExpanded },
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -374,6 +374,31 @@ internal fun ThreeDTimelinePanel(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = ProGold.copy(alpha = 0.14f),
+                border = BorderStroke(0.8.dp, ProGold.copy(alpha = 0.55f)),
+                modifier = Modifier.testTag("threed_timeline_outro_badge"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = ProGold,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                        text = "+3s Outro",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ProGold,
+                    )
+                }
+            }
             Icon(
                 imageVector = if (tracksExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = if (tracksExpanded) "Collapse timeline tracks" else "Expand timeline tracks",
@@ -396,8 +421,8 @@ internal fun ThreeDTimelinePanel(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = NavyVoid,
-                border = BorderStroke(1.dp, NavyBorderSubtle),
+                color = ThreeDCapCutCanvasBg,
+                border = BorderStroke(1.dp, ThreeDCapCutBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("threed_multitrack_timeline"),
@@ -416,7 +441,7 @@ internal fun ThreeDTimelinePanel(
                     Column(
                         modifier = Modifier
                             .width(86.dp)
-                            .background(NavySurface)
+                            .background(ThreeDCapCutCardBg)
                             .padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {

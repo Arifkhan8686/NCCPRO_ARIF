@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
@@ -124,12 +127,19 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+private val CapCutCanvasBg = Color(0xFF090B11)
+private val CapCutSurfaceDark = Color(0xFF0E1119)
+private val CapCutCardDark = Color(0xFF141822)
+private val CapCutBorderDark = Color(0xFF23293A)
+private val CapCutRoseAccent = Color(0xFFFF3B5C)
+
 private enum class CartoonInspectorTab(val id: String, val label: String, val icon: ImageVector) {
     CHARACTERS("characters", "Characters", Icons.Rounded.Face),
     SCENE("scene", "Scene", Icons.Rounded.Landscape),
     LAYERS("layers", "Layers", Icons.Rounded.Layers),
     PROPS("props", "Props", Icons.Rounded.Star),
     BUBBLES("bubbles", "Bubbles", Icons.Rounded.ChatBubbleOutline),
+    AUDIO("audio", "Audio", Icons.Rounded.GraphicEq),
     ANIMATE("animate", "Animate", Icons.Rounded.Animation),
 }
 
@@ -169,6 +179,7 @@ fun CartoonStudioScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recorderState by viewModel.voiceRecorderState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by remember { mutableStateOf(CartoonInspectorTab.CHARACTERS) }
@@ -213,6 +224,16 @@ fun CartoonStudioScreen(
         },
     )
 
+    // System document picker for importing story voiceover / audio tracks
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importAudioFile(uri)
+            }
+        },
+    )
+
     val liveLipSyncState = if (selectedCharacter != null) {
         val localMs = (playheadMs - selectedCharacter.startMs).coerceIn(0L, selectedCharacter.durationMs)
         val expr = selectedCharacter.expressionAt(localMs)
@@ -225,6 +246,7 @@ fun CartoonStudioScreen(
                 selectedCharacter.animationType == CartoonAnimationType.TALK_MOUTH_FLAP,
             mouthFlapEnabled = selectedCharacter.mouthFlapEnabled,
             mouthShapeOverride = selectedCharacter.mouthShapeOverride,
+            assignedAudioTrackId = selectedCharacter.assignedAudioTrackId,
         )
     } else {
         AudioLipSyncEvaluator.evaluateLipSyncState(
@@ -238,7 +260,7 @@ fun CartoonStudioScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(NavyVoid)
+            .background(CapCutCanvasBg)
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter,
@@ -251,7 +273,7 @@ fun CartoonStudioScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // PHASE 1: Clean, Non-Overlapping Cartoon Studio Top Header
+            // PHASE 1: Clean, Non-Overlapping Dark CapCut-Style Cartoon Studio Top Header
             CartoonStudioTopHeader(
                 layerCount = layers.size,
                 durationMs = sceneDurationMs,
@@ -265,8 +287,8 @@ fun CartoonStudioScreen(
             // PHASE 9: Real-Time Unified Compose Canvas Cartoon Preview Stage
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = NavySurface,
-                border = BorderStroke(1.dp, NavyBorder),
+                color = CapCutSurfaceDark,
+                border = BorderStroke(1.dp, CapCutBorderDark),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -478,7 +500,65 @@ fun CartoonStudioScreen(
                                     tag = "cartoon_action_delete",
                                 )
                             }
+                            if (uiState.canUndo) {
+                                item("undo") {
+                                    CanvasActionPill(
+                                        label = "Undo",
+                                        icon = Icons.AutoMirrored.Rounded.Undo,
+                                        tint = ProGold,
+                                        onClick = viewModel::undo,
+                                        tag = "cartoon_action_undo",
+                                    )
+                                }
+                            }
+                            if (uiState.canRedo) {
+                                item("redo") {
+                                    CanvasActionPill(
+                                        label = "Redo",
+                                        icon = Icons.AutoMirrored.Rounded.Redo,
+                                        tint = ElectricCyan,
+                                        onClick = viewModel::redo,
+                                        tag = "cartoon_action_redo",
+                                    )
+                                }
+                            }
                         }
+                    } else if (uiState.canUndo || uiState.canRedo) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (uiState.canUndo) {
+                                CanvasActionPill(
+                                    label = "Undo",
+                                    icon = Icons.AutoMirrored.Rounded.Undo,
+                                    tint = ProGold,
+                                    onClick = viewModel::undo,
+                                    tag = "cartoon_action_undo",
+                                )
+                            }
+                            if (uiState.canRedo) {
+                                CanvasActionPill(
+                                    label = "Redo",
+                                    icon = Icons.AutoMirrored.Rounded.Redo,
+                                    tint = ElectricCyan,
+                                    onClick = viewModel::redo,
+                                    tag = "cartoon_action_redo",
+                                )
+                            }
+                        }
+                    }
+
+                    // 1-Tap Action (Idle, Walk, Run, Sit, Talk, Wave), Expression & Scale Bar directly below stage
+                    if (selectedLayer != null) {
+                        CartoonQuickActionBar(
+                            selectedLayer = selectedLayer,
+                            onSelectAction = viewModel::applyQuickAction,
+                            onSelectExpression = viewModel::applyQuickExpression,
+                            onScaleChange = { newScale ->
+                                viewModel.updateSelectedLayer { it.copy(scale = newScale.coerceIn(0.35f, 2.5f)) }
+                            },
+                        )
                     }
                 }
             }
@@ -503,6 +583,7 @@ fun CartoonStudioScreen(
                 onMoveClip = viewModel::moveLayerTiming,
                 onDuplicateClip = viewModel::duplicateLayer,
                 onDeleteClip = viewModel::deleteLayer,
+                onSplitClip = viewModel::splitSelectedLayerAtPlayhead,
             )
 
             // Inspector Category Tabs
@@ -526,7 +607,7 @@ fun CartoonStudioScreen(
                         },
                         label = { Text(tab.label, fontWeight = FontWeight.SemiBold) },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = NavyCard,
+                            containerColor = CapCutCardDark,
                             labelColor = TextSecondary,
                             iconColor = TextSecondary,
                             selectedContainerColor = ElectricBlueContainer,
@@ -536,7 +617,7 @@ fun CartoonStudioScreen(
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = NavyBorderSubtle,
+                            borderColor = CapCutBorderDark,
                             selectedBorderColor = ProGold,
                         ),
                         modifier = Modifier.testTag("cartoon_tab_${tab.id}"),
@@ -547,8 +628,8 @@ fun CartoonStudioScreen(
             // Active Modular Inspector Panel
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = NavyCard,
-                border = BorderStroke(1.dp, NavyBorderSubtle),
+                color = CapCutSurfaceDark,
+                border = BorderStroke(1.dp, CapCutBorderDark),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -558,63 +639,73 @@ fun CartoonStudioScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (activeTab) {
-                        CartoonInspectorTab.CHARACTERS -> CartoonCharacterEditor(
-                            characters = layers.filter { it.layerType == CartoonLayerType.CHARACTER },
-                            selectedCharacter = selectedCharacter,
-                            playheadMs = playheadMs,
-                            audioTrackCount = uiState.audioTrackItems.size,
-                            liveLipSyncState = liveLipSyncState,
-                            onSelectCharacter = viewModel::selectLayer,
-                            onAddCharacter = { style ->
-                                viewModel.addLayer(
-                                    CartoonLayerSpec(
-                                        layerId = "char_${System.nanoTime()}",
-                                        layerType = CartoonLayerType.CHARACTER,
-                                        label = style.label,
-                                        startMs = 0L,
-                                        durationMs = sceneDurationMs,
-                                        posX = (0.28f + (layers.size % 3) * 0.22f).coerceIn(0.2f, 0.8f),
-                                        posY = 0.66f,
-                                        scale = 1.0f,
-                                        characterStyle = style,
-                                        skinColorArgb = style.defaultSkinArgb,
-                                        shirtColorArgb = style.defaultShirtArgb,
-                                        hairColorArgb = style.defaultHairArgb,
-                                        pantsColorArgb = style.defaultPantsArgb,
-                                        baseExpression = CartoonExpression.HAPPY,
-                                        animationType = CartoonAnimationType.IDLE_BREATHING,
+                        CartoonInspectorTab.CHARACTERS -> {
+                            CartoonReadyMadeLibrarySection(
+                                onAddActor = viewModel::addReadyMadeActor,
+                            )
+                            CartoonCharacterEditor(
+                                characters = layers.filter { it.layerType == CartoonLayerType.CHARACTER },
+                                selectedCharacter = selectedCharacter,
+                                playheadMs = playheadMs,
+                                audioTrackCount = uiState.audioTrackItems.size,
+                                liveLipSyncState = liveLipSyncState,
+                                onSelectCharacter = viewModel::selectLayer,
+                                onAddCharacter = { style ->
+                                    viewModel.addLayer(
+                                        CartoonLayerSpec(
+                                            layerId = "char_${System.nanoTime()}",
+                                            layerType = CartoonLayerType.CHARACTER,
+                                            label = style.label,
+                                            startMs = 0L,
+                                            durationMs = sceneDurationMs,
+                                            posX = (0.28f + (layers.size % 3) * 0.22f).coerceIn(0.2f, 0.8f),
+                                            posY = 0.66f,
+                                            scale = 1.0f,
+                                            characterStyle = style,
+                                            skinColorArgb = style.defaultSkinArgb,
+                                            shirtColorArgb = style.defaultShirtArgb,
+                                            hairColorArgb = style.defaultHairArgb,
+                                            pantsColorArgb = style.defaultPantsArgb,
+                                            baseExpression = CartoonExpression.HAPPY,
+                                            animationType = CartoonAnimationType.IDLE_BREATHING,
+                                        )
                                     )
-                                )
-                            },
-                            onDuplicateCharacter = viewModel::duplicateLayer,
-                            onDeleteCharacter = viewModel::deleteLayer,
-                            onUpdateCharacter = viewModel::updateSelectedLayer,
-                        )
+                                },
+                                onDuplicateCharacter = viewModel::duplicateLayer,
+                                onDeleteCharacter = viewModel::deleteLayer,
+                                onUpdateCharacter = viewModel::updateSelectedLayer,
+                            )
+                        }
 
-                        CartoonInspectorTab.SCENE -> CartoonSceneEditor(
-                            scenes = uiState.scenes,
-                            activeSceneIndex = uiState.activeSceneIndex,
-                            selectedBackground = sceneStyle,
-                            sceneDurationMs = sceneDurationMs,
-                            hasCustomMedia = !customBgUri.isNullOrBlank(),
-                            isVideoBackground = activeScene.isVideoBackground,
-                            onSwitchScene = viewModel::switchScene,
-                            onCreateScene = viewModel::createScene,
-                            onRenameScene = viewModel::renameScene,
-                            onDuplicateScene = viewModel::duplicateScene,
-                            onDeleteScene = viewModel::deleteScene,
-                            onSelectBuiltIn = viewModel::selectBuiltInBackground,
-                            onImportBackgroundImage = {
-                                customBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                            onImportBackgroundVideo = {
-                                customBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            },
-                            onImportGalleryMedia = {
-                                customBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            },
-                            onSelectDuration = viewModel::selectSceneDuration,
-                        )
+                        CartoonInspectorTab.SCENE -> {
+                            CartoonStoryTemplatesStrip(
+                                onApplyTemplate = viewModel::applyStoryTemplate,
+                            )
+                            CartoonSceneEditor(
+                                scenes = uiState.scenes,
+                                activeSceneIndex = uiState.activeSceneIndex,
+                                selectedBackground = sceneStyle,
+                                sceneDurationMs = sceneDurationMs,
+                                hasCustomMedia = !customBgUri.isNullOrBlank(),
+                                isVideoBackground = activeScene.isVideoBackground,
+                                onSwitchScene = viewModel::switchScene,
+                                onCreateScene = viewModel::createScene,
+                                onRenameScene = viewModel::renameScene,
+                                onDuplicateScene = viewModel::duplicateScene,
+                                onDeleteScene = viewModel::deleteScene,
+                                onSelectBuiltIn = viewModel::selectBuiltInBackground,
+                                onImportBackgroundImage = {
+                                    customBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                onImportBackgroundVideo = {
+                                    customBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                },
+                                onImportGalleryMedia = {
+                                    customBgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                },
+                                onSelectDuration = viewModel::selectSceneDuration,
+                            )
+                        }
 
                         CartoonInspectorTab.LAYERS -> CartoonLayerManager(
                             layers = layers,
@@ -639,24 +730,9 @@ fun CartoonStudioScreen(
                                     cur.copy(attachedProps = next)
                                 }
                             },
-                            onAddStandaloneProp = { prop ->
-                                viewModel.addLayer(
-                                    CartoonLayerSpec(
-                                        layerId = "prop_${System.nanoTime()}",
-                                        layerType = CartoonLayerType.PROP,
-                                        label = prop.label,
-                                        startMs = playheadMs.coerceAtMost((sceneDurationMs - 1_500L).coerceAtLeast(0L)),
-                                        durationMs = (sceneDurationMs - playheadMs).coerceIn(1_500L, sceneDurationMs),
-                                        posX = 0.68f,
-                                        posY = 0.52f,
-                                        scale = 0.95f,
-                                        propType = prop,
-                                        propAccentArgb = prop.defaultAccentArgb,
-                                        animationType = CartoonAnimationType.BOUNCE,
-                                    )
-                                )
-                            },
+                            onAddStandaloneProp = viewModel::addStoryPropLayer,
                             onUpdatePropAccent = { argb -> viewModel.updateSelectedLayer { it.copy(propAccentArgb = argb) } },
+                            onDeleteSelectedProp = { id -> viewModel.deleteLayer(id) },
                         )
 
                         CartoonInspectorTab.BUBBLES -> BubblesQuickPanel(
@@ -665,6 +741,21 @@ fun CartoonStudioScreen(
                             },
                             onAddBubble = viewModel::addBubbleLayer,
                             onUpdateBubble = viewModel::updateSelectedLayer,
+                        )
+
+                        CartoonInspectorTab.AUDIO -> CartoonAudioVoiceoverPanel(
+                            audioTrackItems = uiState.audioTrackItems,
+                            recorderState = recorderState,
+                            onStartRecording = viewModel::startVoiceRecording,
+                            onStopAndSaveRecording = viewModel::stopAndSaveVoiceover,
+                            onCancelRecording = viewModel::cancelVoiceRecording,
+                            onImportAudioClick = { audioPicker.launch(arrayOf("audio/*")) },
+                            onAddStudioSfx = viewModel::addStudioSfx,
+                            onToggleMute = viewModel::toggleMuteAudioTrackItem,
+                            onUpdateVolume = viewModel::updateAudioTrackVolume,
+                            onDeleteAudio = viewModel::deleteAudioTrackItem,
+                            characters = layers.filter { it.layerType == CartoonLayerType.CHARACTER },
+                            onAssignAudioToCharacter = viewModel::assignAudioToLayer,
                         )
 
                         CartoonInspectorTab.ANIMATE -> AnimateQuickPanel(
@@ -709,8 +800,8 @@ fun CartoonStudioScreen(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(14.dp),
+                .align(Alignment.TopCenter)
+                .padding(top = 60.dp, start = 14.dp, end = 14.dp),
         )
     }
 }
@@ -868,14 +959,14 @@ private fun HeaderExportButton(
         onClick = onClick,
         enabled = !isSaving,
         shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = ProGold, contentColor = NavyVoid),
+        colors = ButtonDefaults.buttonColors(containerColor = CapCutRoseAccent, contentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
         modifier = modifier
             .height(40.dp)
             .testTag("cartoon_export_mp4_button"),
     ) {
         if (isSaving) {
-            CircularProgressIndicator(color = NavyVoid, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
         } else {
             Icon(Icons.Rounded.Publish, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -921,11 +1012,26 @@ private fun PropsQuickPanel(
     onToggleAttachProp: (CartoonPropType) -> Unit,
     onAddStandaloneProp: (CartoonPropType) -> Unit,
     onUpdatePropAccent: (Long) -> Unit,
+    onDeleteSelectedProp: (String) -> Unit,
 ) {
-    Text("Attach Props to Selected Character", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+    Text("Story Overlays & Screen Graphics", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CartoonPropType.storyOverlayProps.forEach { prop ->
+            OutlinedButton(
+                onClick = { onAddStandaloneProp(prop) },
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(prop.defaultAccentArgb).copy(alpha = 0.7f)),
+                modifier = Modifier.testTag("cartoon_add_prop_${prop.id}"),
+            ) {
+                Text("+ ${prop.label}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
+    Text("Attach Accessories to Character", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
     if (selectedCharacter != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CartoonPropType.selectableProps.forEach { prop ->
+            CartoonPropType.characterWearableProps.forEach { prop ->
                 val attached = prop in selectedCharacter.attachedProps
                 FilterChip(
                     selected = attached,
@@ -938,12 +1044,12 @@ private fun PropsQuickPanel(
             }
         }
     } else {
-        Text("Select a character to attach accessories directly to it.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Text("Select a character to attach wearable accessories directly to it.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     }
 
-    Text("Add Standalone Prop Layer", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+    Text("Add Character Prop Layer", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CartoonPropType.selectableProps.forEach { prop ->
+        CartoonPropType.characterWearableProps.forEach { prop ->
             OutlinedButton(
                 onClick = { onAddStandaloneProp(prop) },
                 shape = RoundedCornerShape(10.dp),
@@ -957,12 +1063,25 @@ private fun PropsQuickPanel(
 
     if (selectedPropLayer != null) {
         CartoonColorSwatchRow(
-            title = "Selected Prop Accent Color",
+            title = "Selected Overlay / Prop Accent Color",
             swatches = CartoonPalettes.shirtSwatches,
             selectedArgb = selectedPropLayer.propAccentArgb,
             tagPrefix = "cartoon_prop_accent",
             onSelect = onUpdatePropAccent,
         )
+        OutlinedButton(
+            onClick = { onDeleteSelectedProp(selectedPropLayer.layerId) },
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, StatusCrimson),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .testTag("cartoon_delete_selected_prop_button"),
+        ) {
+            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = StatusCrimson, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Delete ${selectedPropLayer.label}", color = StatusCrimson, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

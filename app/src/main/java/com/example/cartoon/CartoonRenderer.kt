@@ -60,11 +60,18 @@ object AudioLipSyncEvaluator {
         talkingEnabled: Boolean,
         mouthFlapEnabled: Boolean = true,
         mouthShapeOverride: CartoonMouthShape = CartoonMouthShape.AUTO,
+        assignedAudioTrackId: Long? = null,
     ): LipSyncFrameState {
         var peakEnergy = 0f
         var foundActiveAudio = false
-        if (lipSyncEnabled && audioItems.isNotEmpty()) {
-            for (item in audioItems) {
+        val hasAssignedTrackInProject = assignedAudioTrackId != null && audioItems.any { it.id == assignedAudioTrackId }
+        val candidateAudioItems = if (assignedAudioTrackId != null) {
+            audioItems.filter { it.id == assignedAudioTrackId }
+        } else {
+            audioItems
+        }
+        if (lipSyncEnabled && candidateAudioItems.isNotEmpty()) {
+            for (item in candidateAudioItems) {
                 if (item.trackType != TrackType.AUDIO.id || item.isMuted || item.volume <= 0.02f) continue
                 if (globalTimeMs < item.startMs || globalTimeMs > item.endMs) continue
                 val peaks = item.parsedWaveform()
@@ -111,6 +118,7 @@ object AudioLipSyncEvaluator {
 
         val openness = when {
             foundActiveAudio -> audioOpenness
+            hasAssignedTrackInProject && lipSyncEnabled -> 0f
             talkingEnabled && mouthFlapEnabled -> {
                 val tSec = globalTimeMs / 1000.0
                 val wave = 0.52 + 0.34 * sin(tSec * 14.5) + 0.22 * sin(tSec * 23.0 + 1.1) + 0.12 * cos(tSec * 7.2)
@@ -185,6 +193,7 @@ object CartoonRenderer {
     ) {
         if (width <= 1f || height <= 1f) return
         when (style) {
+            CartoonBackgroundStyle.OFFICE_DESK -> CartoonStoryOverlayRenderer.drawOfficeDeskScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.VILLAGE_HILLS -> drawVillageHillsScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.COZY_ROOM -> drawCozyRoomScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.CITY_STREET -> drawCityStreetScene(canvas, width, height, timeMs)
@@ -194,6 +203,9 @@ object CartoonRenderer {
             CartoonBackgroundStyle.STUDIO -> drawStudioScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.GREEN_SCREEN -> drawGreenScreenScene(canvas, width, height)
             CartoonBackgroundStyle.PARK -> drawParkScene(canvas, width, height, timeMs)
+            CartoonBackgroundStyle.FOREST_JUNGLE -> CartoonAnimalsVehiclesRenderer.drawForestJungleScene(canvas, width, height, timeMs)
+            CartoonBackgroundStyle.MARKET_BAZAAR -> CartoonAnimalsVehiclesRenderer.drawMarketBazaarScene(canvas, width, height, timeMs)
+            CartoonBackgroundStyle.NIGHT_ROOFTOP -> CartoonAnimalsVehiclesRenderer.drawNightRooftopScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.NIGHT_SKY -> drawNightSkyScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.CUSTOM_MEDIA -> drawStudioBackdropFallback(canvas, width, height)
         }
@@ -1138,16 +1150,31 @@ object CartoonRenderer {
                     talkingEnabled = isTalking,
                     mouthFlapEnabled = spec.mouthFlapEnabled,
                     mouthShapeOverride = spec.mouthShapeOverride,
+                    assignedAudioTrackId = spec.assignedAudioTrackId,
                 )
-                drawCartoonCharacter(
-                    canvas = canvas,
-                    unit = baseUnit,
-                    spec = spec,
-                    expression = activeExpr,
-                    lipSync = lipSyncState,
-                    anim = animKin,
-                    globalTimeMs = globalTimeMs,
-                )
+                if (spec.actorKind != CartoonActorKind.PERSON) {
+                    CartoonAnimalsVehiclesRenderer.drawAnimalOrVehicle(
+                        canvas = canvas,
+                        unit = baseUnit,
+                        spec = spec,
+                        expression = activeExpr,
+                        lipSync = lipSyncState,
+                        walkCycle = animKin.walkCycle,
+                        breatheScaleY = animKin.breatheScaleY,
+                        alpha = animKin.alpha,
+                        globalTimeMs = globalTimeMs,
+                    )
+                } else {
+                    drawCartoonCharacter(
+                        canvas = canvas,
+                        unit = baseUnit,
+                        spec = spec,
+                        expression = activeExpr,
+                        lipSync = lipSyncState,
+                        anim = animKin,
+                        globalTimeMs = globalTimeMs,
+                    )
+                }
             }
             CartoonLayerType.PROP -> {
                 val propAlpha = (evaluated.opacity * 255f).roundToInt().coerceIn(0, 255)
@@ -1295,10 +1322,29 @@ object CartoonRenderer {
             canvas.drawRoundRect(backHair, headRadius * 0.45f, headRadius * 0.45f, ink)
         }
 
-        // 1. Legs & Shoes
+        // 1. Legs & Shoes (supports Sitting pose + Walk/Run stride)
+        val isSitting = spec.animationType == CartoonAnimationType.SIT
         if (isStick) {
-            canvas.drawLine(-unit * 0.02f, hipY, -unit * 0.16f - stride, footY, ink)
-            canvas.drawLine(unit * 0.02f, hipY, unit * 0.16f + stride, footY, ink)
+            if (isSitting) {
+                canvas.drawLine(-unit * 0.02f, hipY, unit * 0.16f, hipY + unit * 0.12f, ink)
+                canvas.drawLine(unit * 0.16f, hipY + unit * 0.12f, unit * 0.18f, footY - unit * 0.08f, ink)
+                canvas.drawLine(unit * 0.02f, hipY, unit * 0.22f, hipY + unit * 0.12f, ink)
+                canvas.drawLine(unit * 0.22f, hipY + unit * 0.12f, unit * 0.26f, footY - unit * 0.08f, ink)
+            } else {
+                canvas.drawLine(-unit * 0.02f, hipY, -unit * 0.16f - stride, footY, ink)
+                canvas.drawLine(unit * 0.02f, hipY, unit * 0.16f + stride, footY, ink)
+            }
+        } else if (isSitting) {
+            val legW = unit * 0.12f
+            fill.color = colorWithAlpha(spec.pantsColorArgb)
+            val thighs = RectF(-unit * 0.16f, hipY - unit * 0.04f, unit * 0.26f, hipY + legW)
+            canvas.drawRoundRect(thighs, legW * 0.45f, legW * 0.45f, fill)
+            canvas.drawRoundRect(thighs, legW * 0.45f, legW * 0.45f, ink)
+            val shins = RectF(unit * 0.14f, hipY + unit * 0.04f, unit * 0.14f + legW, footY - unit * 0.08f)
+            canvas.drawRoundRect(shins, legW * 0.45f, legW * 0.45f, fill)
+            canvas.drawRoundRect(shins, legW * 0.45f, legW * 0.45f, ink)
+            fill.color = Color.argb(alphaInt, 36, 42, 56)
+            canvas.drawOval(RectF(shins.left - unit * 0.02f, footY - unit * 0.14f, shins.right + unit * 0.10f, footY - unit * 0.02f), fill)
         } else {
             val legW = unit * if (isChibi) 0.14f else 0.12f
             fill.color = colorWithAlpha(spec.pantsColorArgb)
@@ -1415,26 +1461,52 @@ object CartoonRenderer {
                     )
                 }
             }
+            // Role-specific torso flourishes (Police star badge/belt, Doctor stethoscope/cross, Woman flared dress)
+            CartoonAnimalsVehiclesRenderer.drawPersonTorsoFlourish(
+                canvas = canvas,
+                unit = unit,
+                role = spec.personRole,
+                torsoTop = torsoTop,
+                torsoBottom = torsoBottom,
+                torsoHalfW = torsoHalfW,
+                shirtColor = colorWithAlpha(spec.shirtColorArgb),
+                ink = ink,
+                alphaInt = alphaInt,
+            )
         }
 
-        // 3. Arms + Hand-Held Attached Props (Megaphone, Mic, Stick)
+        // 3. Arms + Hand-Held Attached Props (Megaphone, Mic, Stick) & Story Poses (Typing / Pointing)
         val shoulderY = torsoTop + unit * 0.07f
         val leftShoulderX = if (isStick) 0f else -unit * 0.22f
         val rightShoulderX = if (isStick) 0f else unit * 0.22f
-        val leftHandX = -unit * 0.34f
-        val leftHandY = shoulderY + unit * 0.26f - stride * 0.4f
 
         val isWaving = spec.animationType == CartoonAnimationType.WAVE_HAND
+        val isDeskTyping = spec.animationType == CartoonAnimationType.DESK_TYPING
+        val isPointing = spec.animationType == CartoonAnimationType.POINT_EXPLAIN
         val holdingHandProp = CartoonPropType.MEGAPHONE in spec.attachedProps ||
             CartoonPropType.MIC in spec.attachedProps
 
+        val leftHandX = when {
+            isDeskTyping -> unit * (0.04f + anim.waveCycle * 0.03f)
+            isPointing -> -unit * 0.30f
+            else -> -unit * 0.34f
+        }
+        val leftHandY = when {
+            isDeskTyping -> shoulderY + unit * (0.20f + anim.waveCycle * 0.045f)
+            else -> shoulderY + unit * 0.26f - stride * 0.4f
+        }
+
         val rightHandX = when {
             isWaving -> unit * (0.40f + anim.waveCycle * 0.08f)
+            isDeskTyping -> unit * (0.34f - anim.waveCycle * 0.03f)
+            isPointing -> unit * (0.50f + anim.waveCycle * 0.04f)
             holdingHandProp -> unit * 0.34f
             else -> unit * 0.34f
         }
         val rightHandY = when {
             isWaving -> shoulderY - unit * (0.28f - anim.waveCycle * 0.07f)
+            isDeskTyping -> shoulderY + unit * (0.20f - anim.waveCycle * 0.045f)
+            isPointing -> shoulderY - unit * (0.16f - anim.waveCycle * 0.05f)
             holdingHandProp -> headCy + headRadius * 0.35f
             else -> shoulderY + unit * 0.26f + stride * 0.4f
         }
@@ -1506,6 +1578,14 @@ object CartoonRenderer {
         if (CartoonPropType.HAT in spec.attachedProps) {
             drawAttachedHat(canvas, headCy, headRadius, colorWithAlpha(CartoonPropType.HAT.defaultAccentArgb), ink)
         }
+        CartoonAnimalsVehiclesRenderer.drawPersonHeadFlourish(
+            canvas = canvas,
+            headCy = headCy,
+            headRadius = headRadius,
+            role = spec.personRole,
+            ink = ink,
+            alphaInt = alphaInt,
+        )
         if (CartoonPropType.MEGAPHONE in spec.attachedProps) {
             canvas.save()
             canvas.translate(rightHandX + unit * 0.14f, rightHandY - unit * 0.04f)
@@ -1881,6 +1961,10 @@ object CartoonRenderer {
             strokeJoin = Paint.Join.ROUND
         }
 
+        if (CartoonStoryOverlayRenderer.drawStoryOverlayProp(canvas, unit, propType, accentColor, timeMs)) {
+            return
+        }
+
         when (propType) {
             CartoonPropType.MEGAPHONE, CartoonPropType.NONE -> {
                 // Handle
@@ -1960,6 +2044,7 @@ object CartoonRenderer {
                 canvas.drawRoundRect(pocket, unit * 0.08f, unit * 0.08f, ink)
                 canvas.drawArc(RectF(-unit * 0.16f, -unit * 0.52f, unit * 0.16f, -unit * 0.24f), 180f, 180f, false, ink)
             }
+            else -> Unit
         }
     }
 

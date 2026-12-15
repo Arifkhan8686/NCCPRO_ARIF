@@ -191,9 +191,17 @@ fun NccProAppShell() {
                                 )
                             },
                             onLaunchThreeDStudio = {
-                                navController.navigate(NavRoutes.THREED_STUDIO_HUB) {
-                                    launchSingleTop = true
-                                }
+                                homeViewModel.createProject(
+                                    title = "Cartoon Story 16:9",
+                                    type = com.example.data.model.ProjectType.VIDEO,
+                                    aspectRatio = com.example.data.model.AspectRatioPreset.RATIO_16_9,
+                                    fps = 30,
+                                    isDraft = false,
+                                    workflowPreset = "Story Animation Studio",
+                                    onCreated = { newProjectId ->
+                                        navController.navigate(NavRoutes.cartoonStudioRoute(newProjectId))
+                                    },
+                                )
                             },
                         )
                     }
@@ -279,7 +287,7 @@ fun NccProAppShell() {
                                 navController.navigate(NavRoutes.cartoonStudioRoute(cartoonProjectId))
                             },
                             onOpenThreeDStudio = { threeDProjectId ->
-                                navController.navigate(NavRoutes.threeDStudioRoute(threeDProjectId))
+                                navController.navigate(NavRoutes.cartoonStudioRoute(threeDProjectId))
                             },
                         )
                     }

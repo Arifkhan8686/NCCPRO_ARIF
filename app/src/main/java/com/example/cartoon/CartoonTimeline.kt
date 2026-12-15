@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -138,6 +139,7 @@ fun CartoonTimeline(
     onMoveClip: (String, Long) -> Unit,
     onDuplicateClip: (String) -> Unit,
     onDeleteClip: (String) -> Unit,
+    onSplitClip: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val durationMs = scene.durationMs.coerceAtLeast(1_000L)
@@ -157,8 +159,8 @@ fun CartoonTimeline(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = NavySurface,
-        border = BorderStroke(1.dp, NavyBorder),
+        color = Color(0xFF0E1119),
+        border = BorderStroke(1.dp, Color(0xFF23293A)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("cartoon_multilayer_timeline"),
@@ -600,12 +602,29 @@ fun CartoonTimeline(
                 }
             }
 
-            // Selected Clip Trimming, Movement, Duplication & Delete Controls
+            // Selected Clip Split, Duplicate, Delete & Trimming Controls
             if (selectedLayer != null) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cartoon_timeline_actions_row"),
                 ) {
+                    item("split") {
+                        TimelineActionChip("Split", ProGold, "cartoon_tl_split", Icons.Rounded.ContentCut) {
+                            onSplitClip()
+                        }
+                    }
+                    item("dup") {
+                        TimelineActionChip("Duplicate", ElectricBlueBright, "cartoon_tl_duplicate", Icons.Rounded.ContentCopy) {
+                            onDuplicateClip(selectedLayer.layerId)
+                        }
+                    }
+                    item("del") {
+                        TimelineActionChip("Delete", StatusCrimson, "cartoon_tl_delete", Icons.Rounded.DeleteOutline) {
+                            onDeleteClip(selectedLayer.layerId)
+                        }
+                    }
                     item("info") {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -649,16 +668,6 @@ fun CartoonTimeline(
                     item("move_right") {
                         TimelineActionChip("Move →", ProGold, "cartoon_tl_move_right") {
                             onMoveClip(selectedLayer.layerId, +500L)
-                        }
-                    }
-                    item("dup") {
-                        TimelineActionChip("Duplicate", ElectricBlueBright, "cartoon_tl_duplicate", Icons.Rounded.ContentCopy) {
-                            onDuplicateClip(selectedLayer.layerId)
-                        }
-                    }
-                    item("del") {
-                        TimelineActionChip("Delete", StatusCrimson, "cartoon_tl_delete", Icons.Rounded.DeleteOutline) {
-                            onDeleteClip(selectedLayer.layerId)
                         }
                     }
                 }

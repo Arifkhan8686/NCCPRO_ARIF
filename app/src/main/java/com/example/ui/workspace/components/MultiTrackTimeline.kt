@@ -207,8 +207,8 @@ fun MultiTrackTimelineSection(
     val stickers = remember(trackItems) { trackItems.filter { it.trackType == TrackType.STICKER.id } }
     val audios = remember(trackItems) { trackItems.filter { it.trackType == TrackType.AUDIO.id } }
     val hasActiveFx = remember(clips) { clips.any { it.effectId != "none" || it.filterId != "none" } }
-    val showSecondaryRows = showAllSecondaryTracks || overlays.isNotEmpty() || texts.isNotEmpty() || stickers.isNotEmpty() || hasActiveFx
-    val playheadHeightDp = if (showSecondaryRows) 280.dp else 138.dp
+    val showExtraRows = showAllSecondaryTracks || stickers.isNotEmpty() || hasActiveFx
+    val playheadHeightDp = if (showExtraRows) 292.dp else 222.dp
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -283,18 +283,18 @@ fun MultiTrackTimelineSection(
                     Surface(
                         onClick = onToggleShowAllSecondaryTracks,
                         shape = RoundedCornerShape(7.dp),
-                        color = if (showSecondaryRows) ElectricBlueContainer else Color(0xFF151926),
+                        color = if (showExtraRows) ElectricBlueContainer else Color(0xFF151926),
                         border = BorderStroke(
                             1.dp,
-                            if (showSecondaryRows) ElectricCyan.copy(alpha = 0.65f) else Color(0xFF232A3C),
+                            if (showExtraRows) ElectricCyan.copy(alpha = 0.65f) else Color(0xFF232A3C),
                         ),
                         modifier = Modifier.testTag("timeline_layers_toggle"),
                     ) {
                         Text(
-                            text = if (showSecondaryRows) "Layers ✓" else "Layers",
+                            text = if (showExtraRows) "FX ✓" else "FX",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (showSecondaryRows) ElectricCyan else TextSecondary,
+                            color = if (showExtraRows) ElectricCyan else TextSecondary,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                         )
                     }
@@ -574,13 +574,40 @@ fun MultiTrackTimelineSection(
                         }
                     }
 
-                    // Audio / Sound Collection left header cell
+                    // Left Track Icon 1: Overlay
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .border(0.5.dp, Color(0xFF1A1F2E))
+                            .clickable(onClick = onAddOverlay)
+                            .testTag("timeline_track_icon_overlay"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.Layers,
+                                contentDescription = "Overlay track",
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Overlay",
+                                fontSize = 7.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9AA5BE),
+                            )
+                        }
+                    }
+
+                    // Left Track Icon 2: Audio
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
                             .border(0.5.dp, Color(0xFF1A1F2E))
-                            .clickable(onClick = onAddAudio),
+                            .clickable(onClick = onAddAudio)
+                            .testTag("timeline_track_icon_audio"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -592,16 +619,40 @@ fun MultiTrackTimelineSection(
                             )
                             Text(
                                 text = "Audio",
-                                fontSize = 8.sp,
+                                fontSize = 7.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF9AA5BE),
                             )
                         }
                     }
 
-                    if (showSecondaryRows) {
-                        TrackHeaderCell("OVL", ElectricCyan, 36.dp)
-                        TrackHeaderCell("TXT", ProGold, 36.dp)
+                    // Left Track Icon 3: Subtitle / Text
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .border(0.5.dp, Color(0xFF1A1F2E))
+                            .clickable(onClick = onOpenCaptions)
+                            .testTag("timeline_track_icon_subtitle"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.ClosedCaption,
+                                contentDescription = "Subtitle track",
+                                tint = ProGold,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Subtitle",
+                                fontSize = 7.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9AA5BE),
+                            )
+                        }
+                    }
+
+                    if (showExtraRows) {
                         TrackHeaderCell("STK", StatusTeal, 36.dp)
                         TrackHeaderCell("FX", Color(0xFFFF6B9E), 34.dp)
                     }
@@ -635,7 +686,22 @@ fun MultiTrackTimelineSection(
                             onQuickAddMedia = onQuickAddMedia,
                         )
 
-                        // Track 2 (Primary CapCut Row): Audio Waveform / Sound Collection Track
+                        // Track 2: Overlay Track (with trim handles & 6.0S duration badges)
+                        SecondaryTrackRow(
+                            items = overlays,
+                            trackType = TrackType.OVERLAY,
+                            accentColor = ElectricCyan,
+                            rowHeight = 40.dp,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelect = onSelectTrackItem,
+                            onMove = onMoveTrackItem,
+                            onTrim = onTrimTrackItem,
+                            onQuickAdd = onAddOverlay,
+                        )
+
+                        // Track 3: Audio Waveform / + Add audio Track
                         SecondaryTrackRow(
                             items = audios,
                             trackType = TrackType.AUDIO,
@@ -651,37 +717,22 @@ fun MultiTrackTimelineSection(
                             showWaveform = true,
                         )
 
-                        if (showSecondaryRows) {
-                            // Track 3: Overlay Track
-                            SecondaryTrackRow(
-                                items = overlays,
-                                trackType = TrackType.OVERLAY,
-                                accentColor = ElectricCyan,
-                                rowHeight = 36.dp,
-                                dpPerSecond = dpPerSec,
-                                pxPerMs = pxPerMs,
-                                selection = timelineState.selection,
-                                onSelect = onSelectTrackItem,
-                                onMove = onMoveTrackItem,
-                                onTrim = onTrimTrackItem,
-                                onQuickAdd = onAddOverlay,
-                            )
+                        // Track 4: Subtitle & Text Track (+ Add Subtitle)
+                        SecondaryTrackRow(
+                            items = texts,
+                            trackType = TrackType.TEXT,
+                            accentColor = ProGold,
+                            rowHeight = 40.dp,
+                            dpPerSecond = dpPerSec,
+                            pxPerMs = pxPerMs,
+                            selection = timelineState.selection,
+                            onSelect = onSelectTrackItem,
+                            onMove = onMoveTrackItem,
+                            onTrim = onTrimTrackItem,
+                            onQuickAdd = onOpenCaptions,
+                        )
 
-                            // Track 4: Text Track
-                            SecondaryTrackRow(
-                                items = texts,
-                                trackType = TrackType.TEXT,
-                                accentColor = ProGold,
-                                rowHeight = 36.dp,
-                                dpPerSecond = dpPerSec,
-                                pxPerMs = pxPerMs,
-                                selection = timelineState.selection,
-                                onSelect = onSelectTrackItem,
-                                onMove = onMoveTrackItem,
-                                onTrim = onTrimTrackItem,
-                                onQuickAdd = onAddText,
-                            )
-
+                        if (showExtraRows) {
                             // Track 5: Sticker Track
                             SecondaryTrackRow(
                                 items = stickers,
@@ -1565,12 +1616,12 @@ private fun MainVideoTrackRow(
                 cursorMs += clip.durationMs
             }
 
-            // Mandatory Locked 3s Branded Outro End-Cap Clip ("NCC PRO · ARIF SKP")
+            // Mandatory Locked 3s Branded Outro End-Cap Clip ("+ Add Ending · NCC PRO · ARIF SKP")
             val outroStartDp = ((cursorMs / 1000f) * dpPerSecond).dp + 2.dp
-            val outroWidthDp = (3.0f * dpPerSecond).dp.coerceIn(72.dp, 130.dp)
+            val outroWidthDp = (3.0f * dpPerSecond).dp.coerceIn(88.dp, 140.dp)
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF121827),
+                color = Color(0xFF141824),
                 border = BorderStroke(1.dp, ProGold.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .offset(x = outroStartDp)
@@ -1596,16 +1647,16 @@ private fun MainVideoTrackRow(
                             modifier = Modifier.size(10.dp),
                         )
                         Text(
-                            text = "NCC PRO",
-                            fontSize = 9.sp,
+                            text = "+ Add Ending",
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = ProGold,
                             maxLines = 1,
                         )
                     }
                     Text(
-                        text = "ARIF SKP · 3s Outro",
-                        fontSize = 8.sp,
+                        text = "NCC PRO · ARIF SKP 3.0S",
+                        fontSize = 7.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFD2DBEE),
                         maxLines = 1,
@@ -1718,6 +1769,60 @@ private fun SecondaryTrackRow(
                                 maxLines = 1,
                             )
                         }
+                    }
+                }
+            } else if (trackType == TrackType.OVERLAY) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xFF121A26),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .width(180.dp)
+                        .height(rowHeight - 8.dp)
+                        .clickable(onClick = onQuickAdd)
+                        .testTag("timeline_add_overlay_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.Layers, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "+ Add Overlay",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ElectricCyan,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            } else if (trackType == TrackType.TEXT) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xFF1A1812),
+                    border = BorderStroke(1.dp, ProGold.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .width(180.dp)
+                        .height(rowHeight - 8.dp)
+                        .clickable(onClick = onQuickAdd)
+                        .testTag("timeline_add_subtitle_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.ClosedCaption, contentDescription = null, tint = ProGold, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "+ Add Subtitle",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ProGold,
+                            maxLines = 1,
+                        )
                     }
                 }
             } else {
@@ -1855,9 +1960,10 @@ private fun SecondaryTrackRow(
                             Text("BG", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
                         }
                         Text(
-                            text = TimeFormatter.formatDuration(item.durationMs),
+                            text = "${"%.1f".format(item.durationMs / 1000f)}S",
                             fontSize = 9.sp,
-                            color = accentColor,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                         )
                     }
 
@@ -1879,15 +1985,46 @@ private fun SecondaryTrackRow(
                         }
                     }
 
-                    // Right duration trim handle when selected
+                    // Left & Right duration trim handles when selected
                     if (isSelected) {
+                        var leftTrimAccumPx by remember(item.id, item.startMs) { mutableFloatStateOf(0f) }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .width(11.dp)
+                                .height(rowHeight - 6.dp)
+                                .testTag("track_trim_left_${item.id}")
+                                .background(Color.White)
+                                .pointerInput(item.id, item.startMs, item.durationMs, pxPerMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            val deltaMs = (leftTrimAccumPx / pxPerMs).toLong()
+                                            leftTrimAccumPx = 0f
+                                            if (deltaMs != 0L) {
+                                                val newStart = (item.startMs + deltaMs).coerceAtLeast(0L)
+                                                val newDur = (item.durationMs - (newStart - item.startMs)).coerceAtLeast(400L)
+                                                onTrim(item.id, newStart, newDur)
+                                            }
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            leftTrimAccumPx += dragAmount
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(modifier = Modifier.width(2.dp).height(14.dp).background(Color(0xFF0A0C12)))
+                        }
+
                         var trimAccumPx by remember(item.id, item.durationMs) { mutableFloatStateOf(0f) }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .width(12.dp)
-                                .fillMaxHeight()
-                                .background(accentColor)
+                                .width(11.dp)
+                                .height(rowHeight - 6.dp)
+                                .testTag("track_trim_right_${item.id}")
+                                .background(Color.White)
                                 .pointerInput(item.id, item.startMs, item.durationMs, pxPerMs) {
                                     detectHorizontalDragGestures(
                                         onDragEnd = {
@@ -1903,7 +2040,10 @@ private fun SecondaryTrackRow(
                                         },
                                     )
                                 },
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(modifier = Modifier.width(2.dp).height(14.dp).background(Color(0xFF0A0C12)))
+                        }
                     }
                 }
             }

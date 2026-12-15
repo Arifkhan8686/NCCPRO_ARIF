@@ -21,10 +21,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -256,12 +256,12 @@ fun HomeScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Cartoon Video Maker Studio",
+                                text = "2D Cartoon Story Studio",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                             )
                             Text(
-                                text = "2D Characters · Expressions · Lip-Sync · Props · Scenes",
+                                text = "People · Animals · Vehicles · Lip-Sync · Illustrated Scenes",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ProGold,
                             )
@@ -275,7 +275,7 @@ fun HomeScreen(
                 }
             }
 
-            // Featured 3D Animation Studio Launch Card
+            // Featured Widescreen Story & Scene Studio Launch Card (Replaces Wireframe Viewport)
             item(key = "threed_studio_banner") {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -309,27 +309,27 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = androidx.compose.material.icons.Icons.Rounded.ViewInAr,
-                                contentDescription = "3D Animation Studio",
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                                contentDescription = "Story Animation Studio",
                                 tint = com.example.ui.theme.ElectricCyan,
                                 modifier = Modifier.size(24.dp),
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "3D Animation Studio",
+                                text = "Story & Scene Animation Studio",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                             )
                             Text(
-                                text = "3D Models · .GLB Import · Keyframes · Orbit Cam · Lighting",
+                                text = "16:9 Cartoon Stories · Village, Forest & Market · Voiceover · MP4",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = com.example.ui.theme.ElectricCyan,
                             )
                         }
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Open 3D Studio",
+                            contentDescription = "Open Story Animation Studio",
                             tint = ProGold,
                         )
                     }

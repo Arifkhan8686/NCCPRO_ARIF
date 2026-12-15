@@ -424,9 +424,9 @@ fun ThreeDStudioHomeDashboard(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(NavyVoid)
+            .background(ThreeDCapCutCanvasBg)
             .testTag("threed_home_dashboard"),
-        containerColor = NavyVoid,
+        containerColor = ThreeDCapCutCanvasBg,
         bottomBar = {
             ThreeDStudioBottomNavBar(
                 onHome = { /* already on Home Dashboard */ },

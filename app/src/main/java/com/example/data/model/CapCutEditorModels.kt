@@ -204,3 +204,61 @@ enum class CapCutMoreCategory(
     AI_PRO("ai_pro", "AI & Pro"),
     PROJECT_EXPORT("project", "Project");
 }
+
+/**
+ * Exact 30-tool collapsible dark animation video editor bottom toolbar for NCC PRO:
+ * Split, Speed, Volume, Animation, Delete, Crop, Transition, Smart Crop, Mirror, Collage,
+ * Filter, Adjust, Copy, Rotate, Property, Beauty, Denoise, VoiceShift, Stabilize,
+ * Video Effects, Smart Cutout, Beat Sync, Opacity, Freeze, Mask, Chroma, Overlay,
+ * Replace, Reverse, Order.
+ */
+enum class DarkEditorTool(
+    val id: String,
+    val label: String,
+) {
+    SPLIT("split", "Split"),
+    SPEED("speed", "Speed"),
+    VOLUME("volume", "Volume"),
+    ANIMATION("animation", "Animation"),
+    DELETE("delete", "Delete"),
+    CROP("crop", "Crop"),
+    TRANSITION("transition", "Transition"),
+    SMART_CROP("smart_crop", "Smart Crop"),
+    MIRROR("mirror", "Mirror"),
+    COLLAGE("collage", "Collage"),
+    FILTER("filter", "Filter"),
+    ADJUST("adjust", "Adjust"),
+    COPY("copy", "Copy"),
+    ROTATE("rotate", "Rotate"),
+    PROPERTY("property", "Property"),
+    BEAUTY("beauty", "Beauty"),
+    DENOISE("denoise", "Denoise"),
+    VOICE_SHIFT("voice_shift", "VoiceShift"),
+    STABILIZE("stabilize", "Stabilize"),
+    VIDEO_EFFECTS("video_effects", "Video Effects"),
+    SMART_CUTOUT("smart_cutout", "Smart Cutout"),
+    BEAT_SYNC("beat_sync", "Beat Sync"),
+    OPACITY("opacity", "Opacity"),
+    FREEZE("freeze", "Freeze"),
+    MASK("mask", "Mask"),
+    CHROMA("chroma", "Chroma"),
+    OVERLAY("overlay", "Overlay"),
+    REPLACE("replace", "Replace"),
+    REVERSE("reverse", "Reverse"),
+    ORDER("order", "Order");
+}
+
+/**
+ * Multi-frame Collage / PiP layout presets applied to overlay layers in the dark animation editor.
+ */
+enum class CollageLayoutPreset(
+    val id: String,
+    val label: String,
+    val description: String,
+) {
+    SIDE_BY_SIDE("side_by_side", "Side by Side", "Left & right split frame layout"),
+    TOP_BOTTOM("top_bottom", "Top & Bottom", "Vertical dual stacked split"),
+    PIP_CORNER("pip_corner", "PiP Corner", "Floating picture-in-picture card"),
+    GRID_2X2("grid_2x2", "2x2 Grid", "Four-corner animated collage grid");
+}
+

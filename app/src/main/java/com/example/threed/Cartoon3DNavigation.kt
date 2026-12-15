@@ -153,7 +153,7 @@ fun Cartoon3DExportSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = NavySurface,
+        containerColor = ThreeDCapCutCardBg,
         contentColor = TextPrimary,
     ) {
         Cartoon3DExportSheetContent(

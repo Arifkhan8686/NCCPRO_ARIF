@@ -86,10 +86,12 @@ import com.example.data.local.ProjectEntity
 import com.example.data.model.AspectRatioPreset
 import com.example.data.model.ProjectType
 import com.example.data.repository.ProjectRepository
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricBlueContainer
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.NccProTheme
 import com.example.ui.theme.NavyBorder
 import com.example.ui.theme.NavyBorderSubtle
 import com.example.ui.theme.NavyCard
@@ -190,50 +192,53 @@ fun ThreeDStudioHubScreen(
         }
     }
 
-    if (showHomeDashboard || activeProjectId == null) {
-        ThreeDStudioHomeDashboard(
-            recentProjects = recentProjects,
-            allProjects = allProjects,
-            onExitToNccPro = onExitStudio,
-            onCreateNewProject = createAndOpenProject,
-            onOpenProject = { projId, targetSection ->
-                activeProjectId = projId
-                activeSection = if (targetSection == ThreeDStudioSection.HOME) ThreeDStudioSection.MODELING else targetSection
-                showHomeDashboard = false
-            },
-            onImportThreeDModel = { homeGltfPicker.launch(arrayOf("*/*")) },
-            onOpenAiStudioHub = onOpenAiStudio,
-            modifier = modifier,
-        )
-    } else {
-        val currentProjId = activeProjectId ?: return
-        ThreeDStudioWorkspaceScreen(
-            projectId = currentProjId,
-            projectRepository = projectRepository,
-            allProjects = allProjects,
-            activeSection = activeSection,
-            pendingTemplate = pendingTemplate,
-            pendingImportUri = pendingImportUri,
-            onConsumePendingTemplate = { pendingTemplate = null },
-            onConsumePendingImport = { pendingImportUri = null },
-            onSelectSection = { section ->
-                if (section == ThreeDStudioSection.HOME) {
-                    showHomeDashboard = true
-                } else {
-                    activeSection = section
-                }
-            },
-            onNavigateToDashboard = {
-                if (startOnDashboard) showHomeDashboard = true else onExitStudio()
-            },
-            onCreateNewProject = { createAndOpenProject(ThreeDStudioSection.NEW_PROJECT, null) },
-            onSwitchProject = { targetId ->
-                activeProjectId = targetId
-            },
-            onOpenFullExport = { onOpenFullExport(currentProjId) },
-            onOpenAiStudioHub = onOpenAiStudio,
-            modifier = modifier,
-        )
+    // Enforce modern dark CapCut-style palette throughout 3D Animation Studio
+    NccProTheme(themeMode = AppThemeMode.DARK_NAVY) {
+        if (showHomeDashboard || activeProjectId == null) {
+            ThreeDStudioHomeDashboard(
+                recentProjects = recentProjects,
+                allProjects = allProjects,
+                onExitToNccPro = onExitStudio,
+                onCreateNewProject = createAndOpenProject,
+                onOpenProject = { projId, targetSection ->
+                    activeProjectId = projId
+                    activeSection = if (targetSection == ThreeDStudioSection.HOME) ThreeDStudioSection.MODELING else targetSection
+                    showHomeDashboard = false
+                },
+                onImportThreeDModel = { homeGltfPicker.launch(arrayOf("*/*")) },
+                onOpenAiStudioHub = onOpenAiStudio,
+                modifier = modifier,
+            )
+        } else {
+            val currentProjId = activeProjectId ?: return@NccProTheme
+            ThreeDStudioWorkspaceScreen(
+                projectId = currentProjId,
+                projectRepository = projectRepository,
+                allProjects = allProjects,
+                activeSection = activeSection,
+                pendingTemplate = pendingTemplate,
+                pendingImportUri = pendingImportUri,
+                onConsumePendingTemplate = { pendingTemplate = null },
+                onConsumePendingImport = { pendingImportUri = null },
+                onSelectSection = { section ->
+                    if (section == ThreeDStudioSection.HOME) {
+                        showHomeDashboard = true
+                    } else {
+                        activeSection = section
+                    }
+                },
+                onNavigateToDashboard = {
+                    if (startOnDashboard) showHomeDashboard = true else onExitStudio()
+                },
+                onCreateNewProject = { createAndOpenProject(ThreeDStudioSection.NEW_PROJECT, null) },
+                onSwitchProject = { targetId ->
+                    activeProjectId = targetId
+                },
+                onOpenFullExport = { onOpenFullExport(currentProjId) },
+                onOpenAiStudioHub = onOpenAiStudio,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -282,6 +287,7 @@ fun ThreeDStudioWorkspaceScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var isFullScreen by remember { mutableStateOf(false) }
+    var showMoreToolsSheet by remember { mutableStateOf(false) }
     var showRenameProjectDialog by remember { mutableStateOf(false) }
     var renameProjectDraft by remember { mutableStateOf("") }
     var renameLayerId by remember { mutableStateOf<String?>(null) }
@@ -294,6 +300,30 @@ fun ThreeDStudioWorkspaceScreen(
     var renderExportSubTab by remember { mutableStateOf("render_export") }
     var aiPromptDraft by remember { mutableStateOf("Futuristic electric blue and gold cartoon space rocket") }
     var aiPickedImageUri by remember { mutableStateOf<Uri?>(null) }
+
+    val activeCapCutTool = remember(activeSection, timelineSubTab, lightingSubTab, showMoreToolsSheet) {
+        if (showMoreToolsSheet) {
+            ThreeDCapCutTool.MORE
+        } else {
+            when (activeSection) {
+                ThreeDStudioSection.CHARACTER -> ThreeDCapCutTool.CHARACTER
+                ThreeDStudioSection.MODELING -> ThreeDCapCutTool.OBJECTS
+                ThreeDStudioSection.TIMELINE -> when (timelineSubTab) {
+                    "camera" -> ThreeDCapCutTool.CAMERA
+                    "audio" -> ThreeDCapCutTool.AUDIO
+                    else -> ThreeDCapCutTool.ANIMATION
+                }
+                ThreeDStudioSection.LIGHTING -> if (lightingSubTab == "world") {
+                    ThreeDCapCutTool.SCENE
+                } else {
+                    ThreeDCapCutTool.LIGHTING
+                }
+                ThreeDStudioSection.MATERIALS -> ThreeDCapCutTool.MATERIALS
+                ThreeDStudioSection.VFX -> ThreeDCapCutTool.VFX
+                else -> ThreeDCapCutTool.MORE
+            }
+        }
+    }
 
     // Apply pending template once layers have loaded
     LaunchedEffect(pendingTemplate, state.layers.isNotEmpty()) {
@@ -919,77 +949,98 @@ fun ThreeDStudioWorkspaceScreen(
         }
     }
 
+    // Dark CapCut "More" Pro Tools Modal Sheet
+    if (showMoreToolsSheet) {
+        ThreeDCapCutMoreSheet(
+            autosaveStatus = state.autosaveStatus,
+            onDismiss = { showMoreToolsSheet = false },
+            onOpenRigging = { onSelectSection(ThreeDStudioSection.RIGGING) },
+            onOpenAiStudio = { onSelectSection(ThreeDStudioSection.AI_3D) },
+            onOpenRenderExport = {
+                renderExportSubTab = "render_export"
+                onSelectSection(ThreeDStudioSection.RENDER_EXPORT)
+            },
+            onOpenProTools = {
+                renderExportSubTab = "pro_tools"
+                onSelectSection(ThreeDStudioSection.RENDER_EXPORT)
+            },
+            onSaveProject = { viewModel.saveProjectNow() },
+            onOpenSettings = { onSelectSection(ThreeDStudioSection.NEW_PROJECT) },
+            onImportModel = { gltfPicker.launch(arrayOf("*/*")) },
+            onOpenDashboard = onNavigateToDashboard,
+        )
+    }
+
+    val handleCapCutBottomTool: (ThreeDCapCutTool) -> Unit = { tool ->
+        when (tool) {
+            ThreeDCapCutTool.CHARACTER -> onSelectSection(ThreeDStudioSection.CHARACTER)
+            ThreeDCapCutTool.ANIMATION -> {
+                timelineSubTab = "actions"
+                onSelectSection(ThreeDStudioSection.TIMELINE)
+            }
+            ThreeDCapCutTool.SCENE -> {
+                lightingSubTab = "world"
+                onSelectSection(ThreeDStudioSection.LIGHTING)
+            }
+            ThreeDCapCutTool.OBJECTS -> {
+                modelingSubTab = "mesh"
+                onSelectSection(ThreeDStudioSection.MODELING)
+            }
+            ThreeDCapCutTool.CAMERA -> {
+                timelineSubTab = "camera"
+                onSelectSection(ThreeDStudioSection.TIMELINE)
+            }
+            ThreeDCapCutTool.LIGHTING -> {
+                lightingSubTab = "p2_light"
+                onSelectSection(ThreeDStudioSection.LIGHTING)
+            }
+            ThreeDCapCutTool.MATERIALS -> {
+                materialsSubTab = "p2_mat"
+                onSelectSection(ThreeDStudioSection.MATERIALS)
+            }
+            ThreeDCapCutTool.VFX -> {
+                vfxSubTab = "p2_vfx"
+                onSelectSection(ThreeDStudioSection.VFX)
+            }
+            ThreeDCapCutTool.KEYFRAME -> {
+                viewModel.addKeyframeAtPlayhead()
+                timelineSubTab = "actions"
+                onSelectSection(ThreeDStudioSection.TIMELINE)
+            }
+            ThreeDCapCutTool.AUDIO -> {
+                timelineSubTab = "audio"
+                onSelectSection(ThreeDStudioSection.TIMELINE)
+            }
+            ThreeDCapCutTool.MORE -> {
+                showMoreToolsSheet = true
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(NavyVoid)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(ThreeDCapCutCanvasBg)
             .testTag("threed_workspace_screen"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // TOP STUDIO BAR: Undo/Redo, Project Name, Save, Pro Badge, Settings, Export, Full Screen
-            ThreeDWorkspaceTopBar(
-                projectName = state.sceneConfig.sceneName.ifBlank { state.project?.title ?: "3D Scene" },
-                canUndo = state.canUndo,
-                canRedo = state.canRedo,
-                isFullScreen = isFullScreen,
-                onBackToDashboard = onNavigateToDashboard,
-                onUndo = { viewModel.undo() },
-                onRedo = { viewModel.redo() },
+            // 1. COMPACT DARK CAPCUT TOP BAR: Back · NCC PRO · 3D Animation Studio · Resolution/FPS · Export
+            ThreeDCapCutTopBar(
+                projectTitle = state.sceneConfig.sceneName.ifBlank { state.project?.title ?: "3D Scene" },
+                autosaveStatus = state.autosaveStatus,
+                exportConfig = state.exportConfig,
+                onNavigateBack = onNavigateToDashboard,
                 onRenameProject = {
                     renameProjectDraft = state.sceneConfig.sceneName
                     showRenameProjectDialog = true
                 },
-                onSave = { viewModel.saveProjectNow() },
-                onSettings = { onSelectSection(ThreeDStudioSection.NEW_PROJECT) },
-                onExport = { viewModel.openExportSheet() },
-                onToggleFullScreen = { isFullScreen = !isFullScreen },
+                onSelectResolution = { res -> viewModel.updateProjectSpecs(resolution = res) },
+                onSelectFps = { fps -> viewModel.updateProjectSpecs(fps = fps) },
+                onSelectAspectRatio = { ratio -> viewModel.updateProjectSpecs(aspectRatio = ratio) },
+                onOpenExport = { viewModel.openExportSheet() },
             )
 
-            // ALL 11 CORE SECTION TABS STRIP
-            if (!isFullScreen) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NavyDeep)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("threed_workspace_sections_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(ThreeDStudioSection.entries, key = { it.id }) { section ->
-                        val selected = activeSection == section
-                        Surface(
-                            onClick = { onSelectSection(section) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) ElectricBlueContainer else NavyCard,
-                            border = BorderStroke(1.dp, if (selected) ProGold else NavyBorderSubtle),
-                            modifier = Modifier.testTag("threed_section_tab_${section.id}"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = section.icon,
-                                    contentDescription = null,
-                                    tint = if (selected) ProGold else ElectricCyan,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = section.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) ProGold else TextPrimary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // RESPONSIVE MAIN WORKSPACE BODY (Portrait vs Landscape / Tablet)
+            // 2. RESPONSIVE MAIN 3D WORKSPACE BODY (Portrait vs Landscape / Tablet)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -998,10 +1049,11 @@ fun ThreeDStudioWorkspaceScreen(
                 val isWide = maxWidth >= 640.dp
 
                 if (isFullScreen) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         WorkspaceViewportWithGizmoControls(
                             state = state,
@@ -1011,23 +1063,38 @@ fun ThreeDStudioWorkspaceScreen(
                             isFullScreen = true,
                             viewModel = viewModel,
                             onToggleFullScreen = { isFullScreen = false },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        ThreeDCapCutPlaybackBar(
+                            playheadMs = state.playheadMs,
+                            sceneDurationMs = state.sceneDurationMs,
+                            isPlaying = state.isPlaying,
+                            canUndo = state.canUndo,
+                            canRedo = state.canRedo,
+                            onToggleFullscreen = { isFullScreen = false },
+                            onTogglePlay = { viewModel.togglePlay() },
+                            onStepFrame = { viewModel.stepFrames(it) },
+                            onUndo = { viewModel.undo() },
+                            onRedo = { viewModel.redo() },
+                            onAddKeyframe = { viewModel.addKeyframeAtPlayhead() },
                         )
                     }
                 } else if (isWide) {
-                    // LANDSCAPE / TABLET: Left Tool Rail | Center Viewport + Bottom Timeline | Right Inspector
+                    // LANDSCAPE / TABLET: Left Tool Rail | Center 3D Viewport + Playback + Timeline | Right Inspector
                     Row(modifier = Modifier.fillMaxSize()) {
                         LeftStudioToolRail(
                             activeSection = activeSection,
                             onSelectSection = onSelectSection,
-                            modifier = Modifier.fillMaxHeight(),
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
                         )
                         Column(
                             modifier = Modifier
                                 .weight(1.15f)
                                 .fillMaxHeight()
-                                .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             WorkspaceViewportWithGizmoControls(
                                 state = state,
@@ -1039,13 +1106,26 @@ fun ThreeDStudioWorkspaceScreen(
                                 onToggleFullScreen = { isFullScreen = true },
                                 modifier = Modifier.weight(1f),
                             )
+                            ThreeDCapCutPlaybackBar(
+                                playheadMs = state.playheadMs,
+                                sceneDurationMs = state.sceneDurationMs,
+                                isPlaying = state.isPlaying,
+                                canUndo = state.canUndo,
+                                canRedo = state.canRedo,
+                                onToggleFullscreen = { isFullScreen = true },
+                                onTogglePlay = { viewModel.togglePlay() },
+                                onStepFrame = { viewModel.stepFrames(it) },
+                                onUndo = { viewModel.undo() },
+                                onRedo = { viewModel.redo() },
+                                onAddKeyframe = { viewModel.addKeyframeAtPlayhead() },
+                            )
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = NavyDeep,
-                                border = BorderStroke(1.dp, NavyBorderSubtle),
+                                shape = RoundedCornerShape(12.dp),
+                                color = ThreeDCapCutHeaderBg,
+                                border = BorderStroke(1.dp, ThreeDCapCutSubtleBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(175.dp),
+                                    .height(170.dp),
                             ) {
                                 Box(modifier = Modifier.verticalScroll(rememberScrollState()).padding(6.dp)) {
                                     WorkspaceBottomTimeline(state = state, viewModel = viewModel)
@@ -1053,8 +1133,8 @@ fun ThreeDStudioWorkspaceScreen(
                             }
                         }
                         Surface(
-                            color = NavyDeep,
-                            border = BorderStroke(1.dp, NavyBorderSubtle),
+                            color = ThreeDCapCutHeaderBg,
+                            border = BorderStroke(1.dp, ThreeDCapCutSubtleBorder),
                             modifier = Modifier
                                 .weight(0.95f)
                                 .fillMaxHeight(),
@@ -1063,19 +1143,19 @@ fun ThreeDStudioWorkspaceScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(12.dp),
+                                    .padding(10.dp),
                             ) {
                                 inspectorContent()
                             }
                         }
                     }
                 } else {
-                    // PORTRAIT: Left Compact Tool Rail + Center 3D Viewport on top, Scrollable Timeline + Inspector below
+                    // PORTRAIT CAPCUT FLOW: 3D Preview Stage -> Compact Playback/Undo/Redo/Timecode -> Dark Multi-Track Timeline & Active Inspector
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             LeftStudioToolRail(
@@ -1095,20 +1175,53 @@ fun ThreeDStudioWorkspaceScreen(
                             )
                         }
 
+                        // Compact CapCut Playback Row: Fullscreen + Timecode · Play/Pause · Undo/Redo/+KF
+                        ThreeDCapCutPlaybackBar(
+                            playheadMs = state.playheadMs,
+                            sceneDurationMs = state.sceneDurationMs,
+                            isPlaying = state.isPlaying,
+                            canUndo = state.canUndo,
+                            canRedo = state.canRedo,
+                            onToggleFullscreen = { isFullScreen = true },
+                            onTogglePlay = { viewModel.togglePlay() },
+                            onStepFrame = { viewModel.stepFrames(it) },
+                            onUndo = { viewModel.undo() },
+                            onRedo = { viewModel.redo() },
+                            onAddKeyframe = { viewModel.addKeyframeAtPlayhead() },
+                        )
+
+                        // Middle Dark Timeline + Active Tool Inspector
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ThreeDCapCutHeaderBg,
+                                border = BorderStroke(1.dp, ThreeDCapCutSubtleBorder),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Box(modifier = Modifier.padding(8.dp)) {
+                                    WorkspaceBottomTimeline(state = state, viewModel = viewModel)
+                                }
+                            }
                             inspectorContent()
-                            WorkspaceBottomTimeline(state = state, viewModel = viewModel)
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
                 }
+            }
+
+            // 3. PINNED DARK CAPCUT 11-TOOL BOTTOM STRIP
+            if (!isFullScreen) {
+                ThreeDCapCutBottomToolStrip(
+                    activeTool = activeCapCutTool,
+                    onSelectTool = handleCapCutBottomTool,
+                )
             }
         }
 
@@ -1116,144 +1229,8 @@ fun ThreeDStudioWorkspaceScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(12.dp),
+                .padding(bottom = 72.dp, start = 12.dp, end = 12.dp),
         )
-    }
-}
-
-@Composable
-private fun ThreeDWorkspaceTopBar(
-    projectName: String,
-    canUndo: Boolean,
-    canRedo: Boolean,
-    isFullScreen: Boolean,
-    onBackToDashboard: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
-    onRenameProject: () -> Unit,
-    onSave: () -> Unit,
-    onSettings: () -> Unit,
-    onExport: () -> Unit,
-    onToggleFullScreen: () -> Unit,
-) {
-    Surface(
-        color = NavyDeep,
-        border = BorderStroke(1.dp, NavyBorderSubtle),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("threed_workspace_top_bar"),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            IconButton(
-                onClick = onBackToDashboard,
-                modifier = Modifier
-                    .size(44.dp)
-                    .testTag("threed_ws_home_btn"),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to 3D Studio Home", tint = TextPrimary)
-            }
-            IconButton(
-                onClick = onUndo,
-                enabled = canUndo,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("threed_ws_undo_btn"),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo", tint = if (canUndo) TextPrimary else TextMuted)
-            }
-            IconButton(
-                onClick = onRedo,
-                enabled = canRedo,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("threed_ws_redo_btn"),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo", tint = if (canRedo) TextPrimary else TextMuted)
-            }
-
-            // Project Name + PRO badge
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onRenameProject)
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-                    .testTag("threed_ws_project_name"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = projectName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = ProGoldContainer,
-                    border = BorderStroke(1.dp, ProGold.copy(alpha = 0.7f)),
-                ) {
-                    Text(
-                        text = "PRO",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = ProGold,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onSave,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("threed_ws_save_btn"),
-            ) {
-                Icon(Icons.Rounded.Save, contentDescription = "Save 3D Project", tint = StatusEmerald, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = onSettings,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("threed_ws_settings_btn"),
-            ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Project & Scene Settings", tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-            IconButton(
-                onClick = onToggleFullScreen,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("threed_ws_fullscreen_btn"),
-            ) {
-                Icon(
-                    imageVector = if (isFullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDescription = "Toggle Full Screen Viewport",
-                    tint = ElectricCyan,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Button(
-                onClick = onExport,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ProGold, contentColor = NavyVoid),
-                modifier = Modifier
-                    .height(36.dp)
-                    .testTag("threed_ws_export_btn"),
-            ) {
-                Icon(Icons.Rounded.Publish, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Export", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-            }
-        }
     }
 }
 
@@ -1276,15 +1253,15 @@ private fun LeftStudioToolRail(
         )
     }
     Surface(
-        color = NavyDeep,
-        border = BorderStroke(1.dp, NavyBorderSubtle),
+        color = ThreeDCapCutHeaderBg,
+        border = BorderStroke(1.dp, ThreeDCapCutSubtleBorder),
         shape = RoundedCornerShape(12.dp),
         modifier = modifier
-            .width(if (compact) 48.dp else 64.dp)
+            .width(if (compact) 46.dp else 62.dp)
             .testTag("threed_workspace_left_rail"),
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+            modifier = Modifier.padding(vertical = 5.dp, horizontal = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -1292,11 +1269,11 @@ private fun LeftStudioToolRail(
                 val selected = activeSection == section
                 Surface(
                     onClick = { onSelectSection(section) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) ElectricBlueContainer else NavyCard,
-                    border = BorderStroke(1.dp, if (selected) ProGold else NavyBorderSubtle),
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (selected) ElectricCyan.copy(alpha = 0.16f) else ThreeDCapCutPillBg,
+                    border = BorderStroke(1.dp, if (selected) ElectricCyan else ThreeDCapCutSubtleBorder),
                     modifier = Modifier
-                        .size(width = if (compact) 40.dp else 54.dp, height = if (compact) 36.dp else 48.dp)
+                        .size(width = if (compact) 38.dp else 52.dp, height = if (compact) 34.dp else 46.dp)
                         .testTag("threed_rail_${section.id}"),
                 ) {
                     Column(
@@ -1306,14 +1283,14 @@ private fun LeftStudioToolRail(
                         Icon(
                             imageVector = section.icon,
                             contentDescription = section.label,
-                            tint = if (selected) ProGold else ElectricCyan,
-                            modifier = Modifier.size(if (compact) 17.dp else 19.dp),
+                            tint = if (selected) ElectricCyan else ThreeDCapCutMutedText,
+                            modifier = Modifier.size(if (compact) 16.dp else 18.dp),
                         )
                         if (!compact) {
                             Text(
                                 text = section.shortLabel,
                                 fontSize = 8.sp,
-                                color = if (selected) ProGold else TextSecondary,
+                                color = if (selected) ElectricCyan else ThreeDCapCutMutedText,
                                 maxLines = 1,
                             )
                         }
@@ -1370,8 +1347,8 @@ private fun WorkspaceViewportWithGizmoControls(
                     viewModel.updateSceneConfig { it.copy(cameraMode = nextMode) }
                 },
                 shape = RoundedCornerShape(8.dp),
-                color = if (isOrtho) ElectricBlueContainer else NavyCard,
-                border = BorderStroke(1.dp, if (isOrtho) ProGold else NavyBorder),
+                color = if (isOrtho) ProGold.copy(alpha = 0.16f) else ThreeDCapCutPillBg,
+                border = BorderStroke(1.dp, if (isOrtho) ProGold else ThreeDCapCutBorder),
                 modifier = Modifier.testTag("threed_vp_toggle_persp_ortho"),
             ) {
                 Text(
@@ -1385,8 +1362,8 @@ private fun WorkspaceViewportWithGizmoControls(
             Surface(
                 onClick = { viewModel.updateSceneConfig { it.copy(showStageGrid = !it.showStageGrid) } },
                 shape = RoundedCornerShape(8.dp),
-                color = if (state.sceneConfig.showStageGrid) ElectricBlueContainer else NavyCard,
-                border = BorderStroke(1.dp, if (state.sceneConfig.showStageGrid) ElectricCyan else NavyBorder),
+                color = if (state.sceneConfig.showStageGrid) ElectricCyan.copy(alpha = 0.14f) else ThreeDCapCutPillBg,
+                border = BorderStroke(1.dp, if (state.sceneConfig.showStageGrid) ElectricCyan else ThreeDCapCutBorder),
                 modifier = Modifier.testTag("threed_vp_toggle_grid"),
             ) {
                 Row(
@@ -1410,8 +1387,8 @@ private fun WorkspaceViewportWithGizmoControls(
                     }
                 },
                 shape = RoundedCornerShape(8.dp),
-                color = if (bonesVisible) ElectricBlueContainer else NavyCard,
-                border = BorderStroke(1.dp, if (bonesVisible) ProGold else NavyBorder),
+                color = if (bonesVisible) ProGold.copy(alpha = 0.16f) else ThreeDCapCutPillBg,
+                border = BorderStroke(1.dp, if (bonesVisible) ProGold else ThreeDCapCutBorder),
                 modifier = Modifier.testTag("threed_vp_toggle_bones"),
             ) {
                 Row(
@@ -1427,7 +1404,7 @@ private fun WorkspaceViewportWithGizmoControls(
             Text(
                 text = "${state.exportConfig.aspectRatio.label} · ${state.exportConfig.resolution.shortLabel} · ${state.exportConfig.fps}fps",
                 fontSize = 10.sp,
-                color = TextMuted,
+                color = ThreeDCapCutMutedText,
             )
         }
     }

@@ -192,17 +192,28 @@ enum class CartoonPropType(
     val id: String,
     val label: String,
     val defaultAccentArgb: Long,
+    val isStoryOverlay: Boolean = false,
 ) {
-    NONE("none", "None", 0xFFF5C542L),
-    MEGAPHONE("megaphone", "Megaphone", 0xFFFF5252L),
-    HAT("hat", "Hat", 0xFFF5C542L),
-    GLASSES("glasses", "Glasses", 0xFF1A237EL),
-    MIC("mic", "Microphone", 0xFF00E5FFL),
-    STICK("stick", "Stick", 0xFF8D6E63L),
-    BAG("bag", "Bag", 0xFF26A69AL);
+    NONE("none", "None", 0xFFF5C542L, false),
+    MEGAPHONE("megaphone", "Megaphone", 0xFFFF5252L, false),
+    HAT("hat", "Hat", 0xFFF5C542L, false),
+    GLASSES("glasses", "Glasses", 0xFF1A237EL, false),
+    MIC("mic", "Microphone", 0xFF00E5FFL, false),
+    STICK("stick", "Stick", 0xFF8D6E63L, false),
+    BAG("bag", "Bag", 0xFF26A69AL, false),
+    OFFICE_DESK("office_desk", "Office Desk", 0xFF8D5524L, true),
+    COMPUTER_MONITOR("computer_monitor", "PC Monitor", 0xFF38BDF8L, true),
+    RED_X_MARK("red_x_mark", "Red X Mark", 0xFFEF4444L, true),
+    FILE_WINDOW("file_window", "File Window", 0xFF3B82F6L, true),
+    CHECK_MARK("check_mark", "Check Badge", 0xFF10B981L, true),
+    ALERT_POPUP("alert_popup", "Alert Box", 0xFFF59E0BL, true),
+    ARROW_POINTER("arrow_pointer", "Arrow Pointer", 0xFFF43F5EL, true),
+    CHAT_CARD("chat_card", "Chat Window", 0xFF8B5CF6L, true);
 
     companion object {
         val selectableProps: List<CartoonPropType> = entries.filter { it != NONE }
+        val characterWearableProps: List<CartoonPropType> = entries.filter { it != NONE && !it.isStoryOverlay }
+        val storyOverlayProps: List<CartoonPropType> = entries.filter { it.isStoryOverlay }
 
         fun fromId(id: String?): CartoonPropType =
             entries.firstOrNull { it.id == id } ?: NONE
@@ -218,6 +229,7 @@ enum class CartoonBackgroundStyle(
     val subtitle: String,
     val previewAccentArgb: Long,
 ) {
+    OFFICE_DESK("office_desk", "Desk & PC", "Office desk, monitor & lamp", 0xFF00E5FFL),
     VILLAGE_HILLS("village_hills", "Village", "Cottage, hills & sunny sky", 0xFF4CAF50L),
     CITY_STREET("city_street", "City", "Skyline, lamps & crosswalk", 0xFF2979FFL),
     CLASSROOM("classroom", "Classroom", "Chalkboard, desks & clock", 0xFF00897BL),
@@ -227,6 +239,9 @@ enum class CartoonBackgroundStyle(
     STUDIO("studio", "Studio", "Softbox lights & cyclorama", 0xFF7E57C2L),
     GREEN_SCREEN("green_screen", "Green Screen", "Chroma key green backdrop", 0xFF00B140L),
     PARK("park", "Sunny Park", "Trees, bench & winding path", 0xFF66BB6AL),
+    FOREST_JUNGLE("forest_jungle", "Forest / Jungle", "Lush trees, river & sunlight", 0xFF2E7D32L),
+    MARKET_BAZAAR("market_bazaar", "Market / बाज़ार", "Colorful stalls, awnings & lamps", 0xFFF43F5EL),
+    NIGHT_ROOFTOP("night_rooftop", "Night Rooftop", "Moonlit terrace, skyline & lights", 0xFF6366F1L),
     NIGHT_SKY("night_sky", "Night Sky", "Crescent moon & starry hills", 0xFF3F51B5L),
     CUSTOM_MEDIA("custom_media", "Custom Background", "Imported image or video", 0xFFF5C542L);
 
@@ -270,12 +285,16 @@ enum class CartoonAnimationType(
 ) {
     IDLE_BREATHING("idle_breathing", "Idle"),
     WALK_SLIDE("walk_slide", "Walk"),
+    RUN("run", "Run"),
+    SIT("sit", "Sit"),
     SLIDE("slide", "Slide"),
     BOUNCE("bounce", "Bounce"),
     JUMP_FLOAT("jump_float", "Jump"),
     WAVE_HAND("wave_hand", "Wave"),
     SHAKE_REACTION("shake_reaction", "Shake"),
-    TALK_MOUTH_FLAP("talk_mouth_flap", "Talk Flap"),
+    TALK_MOUTH_FLAP("talk_mouth_flap", "Talk"),
+    DESK_TYPING("desk_typing", "Desk Typing"),
+    POINT_EXPLAIN("point_explain", "Point & Explain"),
     POP_IN_SLIDE_OUT("pop_in_slide_out", "Pop-In / Out");
 
     companion object {
@@ -359,6 +378,303 @@ data class CartoonSceneSpec(
     val durationMs: Long = 8_000L,
     val layers: List<CartoonLayerSpec> = emptyList(),
 )
+
+/**
+ * One-tap multi-layer Story & Scene Animation presets (character at desk with computer monitor,
+ * popping Red X mark / File Window overlays, talking expressions, and timeline keyframes).
+ */
+enum class CartoonStoryTemplate(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val accentArgb: Long,
+) {
+    DESK_ERROR_STORY(
+        id = "desk_error_story",
+        title = "Desk & PC Error",
+        subtitle = "Character at desk, monitor, File Window & Red X alert",
+        accentArgb = 0xFFEF4444L,
+    ),
+    FILE_EXPLAINER_STORY(
+        id = "file_explainer_story",
+        title = "File Explainer",
+        subtitle = "Creator pointing to File Window, Check Badge & dialogue",
+        accentArgb = 0xFF38BDF8L,
+    ),
+    STUDIO_REACTION_STORY(
+        id = "studio_reaction_story",
+        title = "Alert Reaction",
+        subtitle = "Studio host reacting to Alert Box & Chat Window",
+        accentArgb = 0xFFF5C542L,
+    );
+
+    fun buildScene(sceneId: String = "scene_story_${System.nanoTime()}"): CartoonSceneSpec {
+        return when (this) {
+            DESK_ERROR_STORY -> CartoonSceneSpec(
+                sceneId = sceneId,
+                name = "Desk Error Story",
+                backgroundStyle = CartoonBackgroundStyle.OFFICE_DESK,
+                durationMs = 10_000L,
+                layers = listOf(
+                    CartoonLayerSpec(
+                        layerId = "story_char_${System.nanoTime()}",
+                        layerType = CartoonLayerType.CHARACTER,
+                        label = "Desk Character",
+                        startMs = 0L,
+                        durationMs = 10_000L,
+                        posX = 0.34f,
+                        posY = 0.62f,
+                        scale = 1.02f,
+                        zOrder = 1,
+                        sceneId = sceneId,
+                        characterStyle = CartoonCharacterStyle.MODERN_CREATOR,
+                        hairStyle = CartoonHairStyle.SIDE_PART,
+                        faceStyle = CartoonFaceStyle.EXPRESSIVE_BROWS,
+                        outfitStyle = CartoonOutfitStyle.STREET_HOODIE,
+                        baseExpression = CartoonExpression.TALKING,
+                        expressionKeyframes = listOf(
+                            ExpressionKeyframe(0L, CartoonExpression.TALKING),
+                            ExpressionKeyframe(2_800L, CartoonExpression.SURPRISED),
+                            ExpressionKeyframe(5_500L, CartoonExpression.ANGRY),
+                            ExpressionKeyframe(7_800L, CartoonExpression.TALKING),
+                        ),
+                        attachedProps = listOf(CartoonPropType.GLASSES),
+                        talkingEnabled = true,
+                        mouthFlapEnabled = true,
+                        animationType = CartoonAnimationType.DESK_TYPING,
+                        audioLipSyncEnabled = true,
+                        skinColorArgb = CartoonCharacterStyle.MODERN_CREATOR.defaultSkinArgb,
+                        shirtColorArgb = 0xFF1D4ED8L,
+                        hairColorArgb = 0xFF1F1713L,
+                        pantsColorArgb = 0xFF0F172AL,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "story_desk_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "Office Desk",
+                        startMs = 0L,
+                        durationMs = 10_000L,
+                        posX = 0.50f,
+                        posY = 0.80f,
+                        scale = 1.75f,
+                        zOrder = 2,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.OFFICE_DESK,
+                        propAccentArgb = CartoonPropType.OFFICE_DESK.defaultAccentArgb,
+                        animationType = CartoonAnimationType.IDLE_BREATHING,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "story_monitor_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "PC Monitor",
+                        startMs = 0L,
+                        durationMs = 10_000L,
+                        posX = 0.72f,
+                        posY = 0.61f,
+                        scale = 1.05f,
+                        zOrder = 3,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.COMPUTER_MONITOR,
+                        propAccentArgb = CartoonPropType.COMPUTER_MONITOR.defaultAccentArgb,
+                        animationType = CartoonAnimationType.IDLE_BREATHING,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "story_filewin_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "File Window",
+                        startMs = 1_200L,
+                        durationMs = 8_200L,
+                        posX = 0.68f,
+                        posY = 0.30f,
+                        scale = 1.08f,
+                        zOrder = 4,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.FILE_WINDOW,
+                        propAccentArgb = CartoonPropType.FILE_WINDOW.defaultAccentArgb,
+                        animationType = CartoonAnimationType.POP_IN_SLIDE_OUT,
+                        motionKeyframes = listOf(
+                            CartoonMotionKeyframe(0L, 0.72f, 0.36f, scale = 0.75f, opacity = 0.2f, easing = CartoonKeyframeEasing.BOUNCE_OUT),
+                            CartoonMotionKeyframe(600L, 0.68f, 0.30f, scale = 1.08f, opacity = 1.0f, easing = CartoonKeyframeEasing.BOUNCE_OUT),
+                        ),
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "story_redx_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "Red X Mark",
+                        startMs = 2_800L,
+                        durationMs = 5_200L,
+                        posX = 0.78f,
+                        posY = 0.24f,
+                        scale = 0.88f,
+                        zOrder = 5,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.RED_X_MARK,
+                        propAccentArgb = CartoonPropType.RED_X_MARK.defaultAccentArgb,
+                        animationType = CartoonAnimationType.SHAKE_REACTION,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "story_bubble_${System.nanoTime()}",
+                        layerType = CartoonLayerType.SPEECH_BUBBLE,
+                        label = "Story Dialogue",
+                        startMs = 400L,
+                        durationMs = 8_800L,
+                        posX = 0.32f,
+                        posY = 0.18f,
+                        scale = 0.92f,
+                        zOrder = 6,
+                        sceneId = sceneId,
+                        bubbleStyle = CartoonBubbleStyle.SPEECH_LEFT,
+                        bubbleText = "Wait — that file won't open!",
+                        bubbleBgArgb = 0xFFFFFFFFL,
+                        bubbleTextArgb = 0xFF0E172BL,
+                        bubbleBorderArgb = 0xFFEF4444L,
+                        bubbleFontSizeSp = 17f,
+                        animationType = CartoonAnimationType.POP_IN_SLIDE_OUT,
+                    ),
+                ),
+            )
+            FILE_EXPLAINER_STORY -> CartoonSceneSpec(
+                sceneId = sceneId,
+                name = "File Explainer",
+                backgroundStyle = CartoonBackgroundStyle.OFFICE_DESK,
+                durationMs = 8_000L,
+                layers = listOf(
+                    CartoonLayerSpec(
+                        layerId = "exp_char_${System.nanoTime()}",
+                        layerType = CartoonLayerType.CHARACTER,
+                        label = "Presenter",
+                        startMs = 0L,
+                        durationMs = 8_000L,
+                        posX = 0.30f,
+                        posY = 0.64f,
+                        scale = 1.0f,
+                        zOrder = 1,
+                        sceneId = sceneId,
+                        characterStyle = CartoonCharacterStyle.CLASSIC_COMIC,
+                        outfitStyle = CartoonOutfitStyle.SUIT_JACKET,
+                        baseExpression = CartoonExpression.HAPPY,
+                        expressionKeyframes = listOf(
+                            ExpressionKeyframe(0L, CartoonExpression.TALKING),
+                            ExpressionKeyframe(4_200L, CartoonExpression.HAPPY),
+                        ),
+                        talkingEnabled = true,
+                        animationType = CartoonAnimationType.POINT_EXPLAIN,
+                        audioLipSyncEnabled = true,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "exp_file_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "File Window",
+                        startMs = 500L,
+                        durationMs = 7_500L,
+                        posX = 0.68f,
+                        posY = 0.40f,
+                        scale = 1.15f,
+                        zOrder = 2,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.FILE_WINDOW,
+                        propAccentArgb = CartoonPropType.FILE_WINDOW.defaultAccentArgb,
+                        animationType = CartoonAnimationType.POP_IN_SLIDE_OUT,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "exp_check_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "Check Badge",
+                        startMs = 3_600L,
+                        durationMs = 4_200L,
+                        posX = 0.78f,
+                        posY = 0.25f,
+                        scale = 0.84f,
+                        zOrder = 3,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.CHECK_MARK,
+                        propAccentArgb = CartoonPropType.CHECK_MARK.defaultAccentArgb,
+                        animationType = CartoonAnimationType.BOUNCE,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "exp_bubble_${System.nanoTime()}",
+                        layerType = CartoonLayerType.SPEECH_BUBBLE,
+                        label = "Explainer Line",
+                        startMs = 300L,
+                        durationMs = 7_200L,
+                        posX = 0.36f,
+                        posY = 0.17f,
+                        scale = 0.92f,
+                        zOrder = 4,
+                        sceneId = sceneId,
+                        bubbleStyle = CartoonBubbleStyle.ROUNDED_BUBBLE,
+                        bubbleText = "Fixed in one click!",
+                        bubbleBgArgb = 0xFFFFFFFFL,
+                        bubbleTextArgb = 0xFF0E172BL,
+                        bubbleBorderArgb = 0xFF10B981L,
+                        bubbleFontSizeSp = 17f,
+                        animationType = CartoonAnimationType.POP_IN_SLIDE_OUT,
+                    ),
+                ),
+            )
+            STUDIO_REACTION_STORY -> CartoonSceneSpec(
+                sceneId = sceneId,
+                name = "Alert Reaction",
+                backgroundStyle = CartoonBackgroundStyle.STUDIO,
+                durationMs = 8_000L,
+                layers = listOf(
+                    CartoonLayerSpec(
+                        layerId = "react_char_${System.nanoTime()}",
+                        layerType = CartoonLayerType.CHARACTER,
+                        label = "Studio Host",
+                        startMs = 0L,
+                        durationMs = 8_000L,
+                        posX = 0.36f,
+                        posY = 0.66f,
+                        scale = 1.02f,
+                        zOrder = 1,
+                        sceneId = sceneId,
+                        characterStyle = CartoonCharacterStyle.VILLAGE_HERO,
+                        baseExpression = CartoonExpression.SURPRISED,
+                        expressionKeyframes = listOf(
+                            ExpressionKeyframe(0L, CartoonExpression.TALKING),
+                            ExpressionKeyframe(2_200L, CartoonExpression.SURPRISED),
+                            ExpressionKeyframe(5_000L, CartoonExpression.LAUGHING),
+                        ),
+                        talkingEnabled = true,
+                        animationType = CartoonAnimationType.TALK_MOUTH_FLAP,
+                        audioLipSyncEnabled = true,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "react_alert_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "Alert Box",
+                        startMs = 1_500L,
+                        durationMs = 5_800L,
+                        posX = 0.72f,
+                        posY = 0.34f,
+                        scale = 1.0f,
+                        zOrder = 2,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.ALERT_POPUP,
+                        propAccentArgb = CartoonPropType.ALERT_POPUP.defaultAccentArgb,
+                        animationType = CartoonAnimationType.POP_IN_SLIDE_OUT,
+                    ),
+                    CartoonLayerSpec(
+                        layerId = "react_chat_${System.nanoTime()}",
+                        layerType = CartoonLayerType.PROP,
+                        label = "Chat Window",
+                        startMs = 3_200L,
+                        durationMs = 4_600L,
+                        posX = 0.72f,
+                        posY = 0.62f,
+                        scale = 0.92f,
+                        zOrder = 3,
+                        sceneId = sceneId,
+                        propType = CartoonPropType.CHAT_CARD,
+                        propAccentArgb = CartoonPropType.CHAT_CARD.defaultAccentArgb,
+                        animationType = CartoonAnimationType.SLIDE,
+                    ),
+                ),
+            )
+        }
+    }
+}
 
 /**
  * Curated studio color swatches for customizing cartoon characters, outfits, hair & bubbles.
@@ -491,6 +807,10 @@ data class CartoonLayerSpec(
     val backgroundStyle: CartoonBackgroundStyle = CartoonBackgroundStyle.VILLAGE_HILLS,
     val audioVolume: Float = 1.0f,
     val sceneId: String = "scene_1",
+    // Ready-Made 2D Story Studio Actor & Targeted Voiceover Assignment fields
+    val actorKind: CartoonActorKind = CartoonActorKind.PERSON,
+    val personRole: CartoonPersonRole = CartoonPersonRole.STANDARD,
+    val assignedAudioTrackId: Long? = null,
 ) {
     val endMs: Long
         get() = startMs + durationMs.coerceAtLeast(300L)
@@ -595,6 +915,11 @@ data class CartoonLayerSpec(
         root.put("bgStyle", backgroundStyle.id)
         root.put("audioVol", audioVolume.toDouble())
         root.put("sceneId", sceneId)
+        root.put("actorKind", actorKind.id)
+        root.put("personRole", personRole.id)
+        if (assignedAudioTrackId != null) {
+            root.put("assignedAudioId", assignedAudioTrackId)
+        }
 
         val propsArr = JSONArray()
         attachedProps.filter { it != CartoonPropType.NONE }.distinct().forEach { propsArr.put(it.id) }
@@ -733,6 +1058,11 @@ data class CartoonLayerSpec(
                     backgroundStyle = CartoonBackgroundStyle.fromId(root.optString("bgStyle")),
                     audioVolume = root.optDouble("audioVol", 1.0).toFloat().coerceIn(0f, 2f),
                     sceneId = root.optString("sceneId", "scene_1").ifBlank { "scene_1" },
+                    actorKind = CartoonActorKind.fromId(root.optString("actorKind")),
+                    personRole = CartoonPersonRole.fromId(root.optString("personRole")),
+                    assignedAudioTrackId = if (root.has("assignedAudioId") && !root.isNull("assignedAudioId")) {
+                        root.optLong("assignedAudioId", -1L).takeIf { it > 0L }
+                    } else null,
                 )
             }.getOrNull()
         }

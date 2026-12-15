@@ -198,6 +198,24 @@ object CartoonAnimationEngine {
                     extraRotationDeg = sin(walkPhase.toDouble()).toFloat() * 2.5f,
                 )
             }
+            CartoonAnimationType.RUN -> {
+                val runPhase = (tSec * 12.0).toFloat()
+                val bounce = -abs(sin(runPhase.toDouble())).toFloat() * 0.045f
+                val sprintSlide = sin(progress * PI).toFloat() * 0.16f - 0.08f
+                PresetKinematics(
+                    offsetXFraction = sprintSlide,
+                    offsetYFraction = bounce,
+                    walkCycle = sin(runPhase.toDouble()).toFloat() * 1.35f,
+                    extraRotationDeg = 6.5f + sin(runPhase.toDouble()).toFloat() * 3.5f,
+                )
+            }
+            CartoonAnimationType.SIT -> {
+                val breathe = 1f + 0.02f * sin(tSec * 2.4).toFloat()
+                PresetKinematics(
+                    offsetYFraction = 0.06f,
+                    breatheScaleY = breathe,
+                )
+            }
             CartoonAnimationType.SLIDE -> {
                 // Smooth eased glide across stage from left-offset to target and gentle settle
                 val enterP = (localMs / 520f).coerceIn(0f, 1f)
@@ -234,6 +252,24 @@ object CartoonAnimationEngine {
                 PresetKinematics(
                     extraRotationDeg = nod,
                     breatheScaleY = 1f + 0.022f * sin(tSec * 4.5).toFloat(),
+                    forceTalk = true,
+                )
+            }
+            CartoonAnimationType.DESK_TYPING -> {
+                val headBob = sin(tSec * 9.0).toFloat() * 1.4f
+                val tapWave = sin(tSec * 16.0).toFloat()
+                PresetKinematics(
+                    extraRotationDeg = headBob,
+                    breatheScaleY = 1f + 0.018f * sin(tSec * 4.0).toFloat(),
+                    waveCycle = tapWave,
+                )
+            }
+            CartoonAnimationType.POINT_EXPLAIN -> {
+                val gesture = sin(tSec * 5.2).toFloat()
+                PresetKinematics(
+                    extraRotationDeg = gesture * 2.0f,
+                    breatheScaleY = 1f + 0.020f * sin(tSec * 3.4).toFloat(),
+                    waveCycle = gesture,
                     forceTalk = true,
                 )
             }

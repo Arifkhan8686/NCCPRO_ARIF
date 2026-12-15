@@ -15,6 +15,11 @@ import com.example.data.model.TrackType
 import com.example.data.repository.ProjectRepository
 import com.example.media.ImportedMediaAsset
 import com.example.media.MediaImportManager
+import com.example.media.audio.AudioWaveformExtractor
+import com.example.media.audio.SoundEffectSynthesizer
+import com.example.media.audio.StudioSoundEffect
+import com.example.media.audio.VoiceRecorderManager
+import com.example.media.audio.VoiceRecorderState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +51,8 @@ data class CartoonEditorUiState(
     val isPlaying: Boolean = false,
     val timelineZoom: Float = 1.0f,
     val isSaving: Boolean = false,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
     val showExportSheet: Boolean = false,
     val exportConfig: CartoonExportConfig = CartoonExportConfig(),
     val exportState: CartoonExportUiState = CartoonExportUiState.Idle,
@@ -90,6 +97,18 @@ class CartoonEditorViewModel(
 
     private val context = appContext.applicationContext
     private val exporter = CartoonExporter(context, projectRepository)
+    private val voiceRecorderManager = VoiceRecorderManager(context)
+    val voiceRecorderState: StateFlow<VoiceRecorderState> = voiceRecorderManager.state
+
+    private data class SceneHistorySnapshot(
+        val scenes: List<CartoonSceneSpec>,
+        val activeSceneIndex: Int,
+        val selectedLayerId: String?,
+    )
+
+    private val undoStack = ArrayDeque<SceneHistorySnapshot>()
+    private val redoStack = ArrayDeque<SceneHistorySnapshot>()
+    private val maxHistoryDepth = 24
 
     private val _uiState = MutableStateFlow(
         CartoonEditorUiState().let { initial ->
@@ -100,6 +119,66 @@ class CartoonEditorViewModel(
 
     init {
         loadProject()
+    }
+
+    private fun pushUndoSnapshot() {
+        val cur = _uiState.value
+        undoStack.addLast(
+            SceneHistorySnapshot(
+                scenes = cur.scenes,
+                activeSceneIndex = cur.activeSceneIndex,
+                selectedLayerId = cur.selectedLayerId,
+            )
+        )
+        while (undoStack.size > maxHistoryDepth) undoStack.removeFirst()
+        redoStack.clear()
+        _uiState.update { it.copy(canUndo = undoStack.isNotEmpty(), canRedo = false) }
+    }
+
+    fun undo() {
+        val prev = undoStack.removeLastOrNull() ?: return
+        val cur = _uiState.value
+        redoStack.addLast(
+            SceneHistorySnapshot(
+                scenes = cur.scenes,
+                activeSceneIndex = cur.activeSceneIndex,
+                selectedLayerId = cur.selectedLayerId,
+            )
+        )
+        _uiState.update {
+            it.copy(
+                scenes = prev.scenes,
+                activeSceneIndex = prev.activeSceneIndex.coerceIn(0, prev.scenes.lastIndex),
+                selectedLayerId = prev.selectedLayerId,
+                backgroundDirty = true,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                snackbarMessage = "Undid last change",
+            )
+        }
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        val cur = _uiState.value
+        undoStack.addLast(
+            SceneHistorySnapshot(
+                scenes = cur.scenes,
+                activeSceneIndex = cur.activeSceneIndex,
+                selectedLayerId = cur.selectedLayerId,
+            )
+        )
+        _uiState.update {
+            it.copy(
+                scenes = next.scenes,
+                activeSceneIndex = next.activeSceneIndex.coerceIn(0, next.scenes.lastIndex),
+                selectedLayerId = next.selectedLayerId,
+                backgroundDirty = true,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                snackbarMessage = "Redid change",
+            )
+        }
     }
 
     fun loadProject() {
@@ -172,14 +251,15 @@ class CartoonEditorViewModel(
             }
 
             _uiState.update { cur ->
+                val keepUserEdits = undoStack.isNotEmpty()
                 cur.copy(
                     project = loadedProject,
                     existingClips = clips,
                     audioTrackItems = audioItems,
-                    scenes = rebuiltScenes,
-                    activeSceneIndex = 0,
-                    selectedLayerId = rebuiltScenes.first().layers.firstOrNull()?.layerId,
-                    backgroundDirty = bgDirty,
+                    scenes = if (keepUserEdits) cur.scenes else rebuiltScenes,
+                    activeSceneIndex = if (keepUserEdits) cur.activeSceneIndex else 0,
+                    selectedLayerId = if (keepUserEdits) cur.selectedLayerId else rebuiltScenes.first().layers.firstOrNull()?.layerId,
+                    backgroundDirty = if (keepUserEdits) true else bgDirty,
                     exportConfig = cur.exportConfig.copy(
                         aspectRatio = safeExportRatio,
                         fps = if ((loadedProject?.targetFps ?: 30) >= 60) 60 else 30,
@@ -280,7 +360,28 @@ class CartoonEditorViewModel(
         }
     }
 
+    fun applyStoryTemplate(template: CartoonStoryTemplate) {
+        pushUndoSnapshot()
+        _uiState.update { state ->
+            val activeId = state.activeScene.sceneId
+            val built = template.buildScene(sceneId = activeId)
+            val updated = state.scenes.mapIndexed { idx, scene ->
+                if (idx == state.activeSceneIndex) built else scene
+            }
+            state.copy(
+                scenes = updated,
+                selectedLayerId = built.layers.firstOrNull()?.layerId,
+                playheadMs = 0L,
+                isPlaying = false,
+                backgroundDirty = true,
+                snackbarMessage = "Loaded story scene: ${template.title}",
+            )
+        }
+    }
+
     fun deleteScene(index: Int) {
+        if (_uiState.value.scenes.size <= 1) return
+        pushUndoSnapshot()
         _uiState.update { state ->
             if (state.scenes.size <= 1) return@update state
             val remaining = state.scenes.filterIndexed { idx, _ -> idx != index }
@@ -292,11 +393,13 @@ class CartoonEditorViewModel(
                 playheadMs = 0L,
                 isPlaying = false,
                 backgroundDirty = true,
+                snackbarMessage = "Scene deleted",
             )
         }
     }
 
     fun selectBuiltInBackground(style: CartoonBackgroundStyle) {
+        pushUndoSnapshot()
         _uiState.update { state ->
             val updated = state.scenes.mapIndexed { idx, scene ->
                 if (idx == state.activeSceneIndex) {
@@ -380,6 +483,7 @@ class CartoonEditorViewModel(
     }
 
     fun addLayer(newSpec: CartoonLayerSpec) {
+        pushUndoSnapshot()
         _uiState.update { state ->
             val curScene = state.activeScene
             val nextZ = (curScene.layers.maxOfOrNull { it.zOrder } ?: -1) + 1
@@ -389,6 +493,39 @@ class CartoonEditorViewModel(
             }
             state.copy(scenes = updatedScenes, selectedLayerId = normalized.layerId)
         }
+    }
+
+    fun addStoryPropLayer(prop: CartoonPropType) {
+        val state = _uiState.value
+        val durMax = state.sceneDurationMs
+        val start = state.playheadMs.coerceAtMost((durMax - 1_200L).coerceAtLeast(0L))
+        val dur = (durMax - start).coerceIn(1_500L, durMax)
+        val (coords, anim) = when (prop) {
+            CartoonPropType.OFFICE_DESK -> floatArrayOf(0.50f, 0.80f, 1.75f) to CartoonAnimationType.IDLE_BREATHING
+            CartoonPropType.COMPUTER_MONITOR -> floatArrayOf(0.72f, 0.60f, 1.05f) to CartoonAnimationType.IDLE_BREATHING
+            CartoonPropType.RED_X_MARK -> floatArrayOf(0.74f, 0.26f, 0.90f) to CartoonAnimationType.SHAKE_REACTION
+            CartoonPropType.FILE_WINDOW -> floatArrayOf(0.66f, 0.34f, 1.12f) to CartoonAnimationType.POP_IN_SLIDE_OUT
+            CartoonPropType.CHECK_MARK -> floatArrayOf(0.74f, 0.26f, 0.88f) to CartoonAnimationType.BOUNCE
+            CartoonPropType.ALERT_POPUP -> floatArrayOf(0.66f, 0.30f, 1.04f) to CartoonAnimationType.POP_IN_SLIDE_OUT
+            CartoonPropType.ARROW_POINTER -> floatArrayOf(0.54f, 0.38f, 0.92f) to CartoonAnimationType.BOUNCE
+            CartoonPropType.CHAT_CARD -> floatArrayOf(0.68f, 0.42f, 1.00f) to CartoonAnimationType.SLIDE
+            else -> floatArrayOf(0.68f, 0.52f, 0.95f) to CartoonAnimationType.POP_IN_SLIDE_OUT
+        }
+        addLayer(
+            CartoonLayerSpec(
+                layerId = "prop_${prop.id}_${System.nanoTime()}",
+                layerType = CartoonLayerType.PROP,
+                label = prop.label,
+                startMs = start,
+                durationMs = dur,
+                posX = coords[0],
+                posY = coords[1],
+                scale = coords[2],
+                propType = prop,
+                propAccentArgb = prop.defaultAccentArgb,
+                animationType = anim,
+            )
+        )
     }
 
     fun addLayerByType(type: CartoonLayerType) {
@@ -545,6 +682,9 @@ class CartoonEditorViewModel(
     }
 
     fun duplicateLayer(layerId: String) {
+        val exists = _uiState.value.layers.any { it.layerId == layerId }
+        if (!exists) return
+        pushUndoSnapshot()
         _uiState.update { state ->
             val src = state.layers.firstOrNull { it.layerId == layerId } ?: return@update state
             val copy = src.copy(
@@ -560,11 +700,152 @@ class CartoonEditorViewModel(
             val updatedScenes = state.scenes.mapIndexed { idx, scene ->
                 if (idx == state.activeSceneIndex) scene.copy(layers = scene.layers + copy) else scene
             }
-            state.copy(scenes = updatedScenes, selectedLayerId = copy.layerId)
+            state.copy(
+                scenes = updatedScenes,
+                selectedLayerId = copy.layerId,
+                snackbarMessage = "Duplicated ${src.label}",
+            )
+        }
+    }
+
+    fun addReadyMadeActor(actor: CartoonReadyMadeActor) {
+        val state = _uiState.value
+        val curScene = state.activeScene
+        val existingActors = curScene.layers.count { it.layerType == CartoonLayerType.CHARACTER }
+        val slots = floatArrayOf(0.28f, 0.70f, 0.50f, 0.18f, 0.82f)
+        val targetX = slots[existingActors % slots.size]
+        val targetY = (actor.defaultPosY - (existingActors / slots.size) * 0.04f).coerceIn(0.45f, 0.84f)
+        val nextZ = (curScene.layers.maxOfOrNull { it.zOrder } ?: -1) + 1
+        val newSpec = actor.toLayerSpec(
+            sceneId = curScene.sceneId,
+            startMs = 0L,
+            durationMs = curScene.durationMs,
+            posX = targetX,
+            posY = targetY,
+            zOrder = nextZ,
+        )
+        addLayer(newSpec)
+        _uiState.update { it.copy(snackbarMessage = "Added ${actor.bilingualLabel} to scene") }
+    }
+
+    fun splitSelectedLayerAtPlayhead() {
+        val cur = _uiState.value
+        val target = cur.selectedLayer ?: return
+        if (target.isLocked) {
+            _uiState.update { it.copy(snackbarMessage = "Unlock ${target.label} before splitting") }
+            return
+        }
+        val minPartMs = 400L
+        if (target.durationMs < minPartMs * 2) {
+            _uiState.update { it.copy(snackbarMessage = "Clip is too short to split") }
+            return
+        }
+        val splitTimeMs = if (cur.playheadMs in (target.startMs + minPartMs)..(target.endMs - minPartMs)) {
+            cur.playheadMs
+        } else {
+            target.startMs + target.durationMs / 2L
+        }
+        val leftDuration = (splitTimeMs - target.startMs).coerceAtLeast(minPartMs)
+        val rightDuration = (target.endMs - splitTimeMs).coerceAtLeast(minPartMs)
+
+        pushUndoSnapshot()
+        _uiState.update { state ->
+            val leftPart = target.copy(
+                durationMs = leftDuration,
+                expressionKeyframes = target.expressionKeyframes.filter { it.timeOffsetMs < leftDuration },
+                motionKeyframes = target.motionKeyframes.filter { it.timeOffsetMs <= leftDuration },
+            )
+            val rightPart = target.copy(
+                layerId = "${target.layerId}_part2_${System.nanoTime()}",
+                linkedTrackItemId = null,
+                label = "${target.label} (2)",
+                startMs = splitTimeMs,
+                durationMs = rightDuration,
+                zOrder = (state.layers.maxOfOrNull { it.zOrder } ?: target.zOrder) + 1,
+                expressionKeyframes = target.expressionKeyframes
+                    .filter { it.timeOffsetMs >= leftDuration }
+                    .map { it.copy(timeOffsetMs = (it.timeOffsetMs - leftDuration).coerceAtLeast(0L)) },
+                motionKeyframes = target.motionKeyframes
+                    .filter { it.timeOffsetMs >= leftDuration }
+                    .map { it.copy(timeOffsetMs = (it.timeOffsetMs - leftDuration).coerceAtLeast(0L)) },
+            )
+            val nextLayers = state.layers.flatMap { layer ->
+                if (layer.layerId == target.layerId) listOf(leftPart, rightPart) else listOf(layer)
+            }
+            val updatedScenes = state.scenes.mapIndexed { idx, scene ->
+                if (idx == state.activeSceneIndex) scene.copy(layers = nextLayers) else scene
+            }
+            state.copy(
+                scenes = updatedScenes,
+                selectedLayerId = rightPart.layerId,
+                snackbarMessage = "Split ${target.label} into 2 clips",
+            )
+        }
+    }
+
+    fun assignAudioToLayer(layerId: String, audioTrackId: Long?) {
+        val target = _uiState.value.layers.firstOrNull { it.layerId == layerId } ?: return
+        pushUndoSnapshot()
+        _uiState.update { state ->
+            val updatedScenes = state.scenes.mapIndexed { idx, scene ->
+                if (idx == state.activeSceneIndex) {
+                    scene.copy(
+                        layers = scene.layers.map { layer ->
+                            if (layer.layerId == layerId) {
+                                layer.copy(
+                                    assignedAudioTrackId = audioTrackId,
+                                    audioLipSyncEnabled = if (audioTrackId != null) true else layer.audioLipSyncEnabled,
+                                    mouthFlapEnabled = if (audioTrackId != null) true else layer.mouthFlapEnabled,
+                                )
+                            } else {
+                                layer
+                            }
+                        }
+                    )
+                } else {
+                    scene
+                }
+            }
+            val msg = if (audioTrackId != null) {
+                "Linked voiceover to ${target.label} for lip-sync"
+            } else {
+                "Cleared voiceover link for ${target.label}"
+            }
+            state.copy(scenes = updatedScenes, snackbarMessage = msg)
+        }
+    }
+
+    fun applyQuickAction(action: CartoonAnimationType) {
+        val selected = _uiState.value.selectedLayer ?: return
+        pushUndoSnapshot()
+        updateSelectedLayer { layer ->
+            val enableTalk = action == CartoonAnimationType.TALK_MOUTH_FLAP ||
+                action == CartoonAnimationType.POINT_EXPLAIN
+            layer.copy(
+                animationType = action,
+                talkingEnabled = enableTalk,
+                audioLipSyncEnabled = if (enableTalk) true else layer.audioLipSyncEnabled,
+                baseExpression = if (enableTalk) CartoonExpression.TALKING else layer.baseExpression,
+            )
+        }
+    }
+
+    fun applyQuickExpression(expression: CartoonExpression) {
+        val cur = _uiState.value
+        val selected = cur.selectedCharacter ?: return
+        pushUndoSnapshot()
+        val localMs = (cur.playheadMs - selected.startMs).coerceIn(0L, selected.durationMs)
+        updateSelectedLayer { layer ->
+            layer.withExpressionKeyframe(localMs, expression).copy(
+                baseExpression = expression,
+                talkingEnabled = expression == CartoonExpression.TALKING || layer.talkingEnabled,
+            )
         }
     }
 
     fun deleteLayer(layerId: String) {
+        val target = _uiState.value.layers.firstOrNull { it.layerId == layerId } ?: return
+        pushUndoSnapshot()
         _uiState.update { state ->
             val remaining = state.layers.filterNot { it.layerId == layerId }
             val updatedScenes = state.scenes.mapIndexed { idx, scene ->
@@ -575,7 +856,132 @@ class CartoonEditorViewModel(
             } else {
                 state.selectedLayerId
             }
-            state.copy(scenes = updatedScenes, selectedLayerId = nextSelected)
+            state.copy(
+                scenes = updatedScenes,
+                selectedLayerId = nextSelected,
+                snackbarMessage = "Deleted ${target.label}",
+            )
+        }
+    }
+
+    // --- Story Audio & Voiceover Track Actions (Synced with Lip-Sync & MP4 Export) ---
+
+    fun startVoiceRecording() {
+        _uiState.update { it.copy(isPlaying = false) }
+        voiceRecorderManager.startRecording()
+    }
+
+    fun stopAndSaveVoiceover() {
+        viewModelScope.launch {
+            val recorded = voiceRecorderManager.stopAndSave(projectId, labelPrefix = "Story Voice")
+            if (recorded == null) {
+                _uiState.update { it.copy(snackbarMessage = "Recording too short — hold to record voiceover") }
+                return@launch
+            }
+            val startMs = _uiState.value.playheadMs.coerceIn(0L, (_uiState.value.sceneDurationMs - 400L).coerceAtLeast(0L))
+            projectRepository.addAudioTrackItem(
+                projectId = projectId,
+                label = recorded.displayName,
+                uri = recorded.uri,
+                startMs = startMs,
+                durationMs = recorded.durationMs,
+                waveformPeaks = AudioWaveformExtractor.serializePeaks(recorded.waveformPeaks),
+                audioCategory = "voice",
+            )
+            refreshAudioTracks("Voiceover added to timeline")
+        }
+    }
+
+    fun cancelVoiceRecording() {
+        voiceRecorderManager.cancelRecording()
+    }
+
+    fun importAudioFile(uri: Uri) {
+        viewModelScope.launch {
+            val imported = mediaImportManager.importAudioUri(projectId, uri)
+            if (imported == null) {
+                _uiState.update { it.copy(snackbarMessage = "Could not import selected audio file") }
+                return@launch
+            }
+            val startMs = _uiState.value.playheadMs.coerceIn(0L, (_uiState.value.sceneDurationMs - 400L).coerceAtLeast(0L))
+            projectRepository.addAudioTrackItem(
+                projectId = projectId,
+                label = imported.displayName,
+                uri = imported.uri,
+                startMs = startMs,
+                durationMs = imported.durationMs,
+                waveformPeaks = AudioWaveformExtractor.serializePeaks(imported.waveformPeaks),
+                audioCategory = "voice",
+            )
+            refreshAudioTracks("Audio added: ${imported.displayName}")
+        }
+    }
+
+    fun addStudioSfx(sfx: StudioSoundEffect) {
+        viewModelScope.launch {
+            val (uri, peaks) = SoundEffectSynthesizer.renderToProjectAudio(context, projectId, sfx)
+            val startMs = _uiState.value.playheadMs.coerceIn(0L, (_uiState.value.sceneDurationMs - 400L).coerceAtLeast(0L))
+            projectRepository.addAudioTrackItem(
+                projectId = projectId,
+                label = sfx.name,
+                uri = uri.toString(),
+                startMs = startMs,
+                durationMs = sfx.durationMs,
+                waveformPeaks = AudioWaveformExtractor.serializePeaks(peaks),
+                audioCategory = "sfx",
+            )
+            refreshAudioTracks("SFX added: ${sfx.name}")
+        }
+    }
+
+    fun toggleMuteAudioTrackItem(itemId: Long) {
+        viewModelScope.launch {
+            val item = _uiState.value.audioTrackItems.firstOrNull { it.id == itemId } ?: return@launch
+            projectRepository.updateAudioTrackSettings(
+                projectId = projectId,
+                itemId = itemId,
+                volume = item.volume,
+                isMuted = !item.isMuted,
+                fadeInMs = item.fadeInMs,
+                fadeOutMs = item.fadeOutMs,
+                noiseReductionLevel = item.noiseReductionLevel,
+            )
+            refreshAudioTracks(if (!item.isMuted) "Muted ${item.label}" else "Unmuted ${item.label}")
+        }
+    }
+
+    fun updateAudioTrackVolume(itemId: Long, volume: Float) {
+        viewModelScope.launch {
+            val item = _uiState.value.audioTrackItems.firstOrNull { it.id == itemId } ?: return@launch
+            projectRepository.updateAudioTrackSettings(
+                projectId = projectId,
+                itemId = itemId,
+                volume = volume.coerceIn(0f, 2f),
+                isMuted = item.isMuted,
+                fadeInMs = item.fadeInMs,
+                fadeOutMs = item.fadeOutMs,
+                noiseReductionLevel = item.noiseReductionLevel,
+            )
+            refreshAudioTracks(null)
+        }
+    }
+
+    fun deleteAudioTrackItem(itemId: Long) {
+        viewModelScope.launch {
+            val item = _uiState.value.audioTrackItems.firstOrNull { it.id == itemId } ?: return@launch
+            projectRepository.removeTrackItem(projectId, itemId)
+            refreshAudioTracks("Deleted audio: ${item.label}")
+        }
+    }
+
+    private suspend fun refreshAudioTracks(message: String?) {
+        val updatedAudio = projectRepository.getTrackItemsSnapshot(projectId)
+            .filter { it.trackType == TrackType.AUDIO.id }
+        _uiState.update {
+            it.copy(
+                audioTrackItems = updatedAudio,
+                snackbarMessage = message ?: it.snackbarMessage,
+            )
         }
     }
 
@@ -859,6 +1265,7 @@ class CartoonEditorViewModel(
     }
 
     override fun onCleared() {
+        voiceRecorderManager.release()
         exporter.cancel()
         super.onCleared()
     }

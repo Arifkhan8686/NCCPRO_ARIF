@@ -1167,6 +1167,15 @@ class ProjectWorkspaceViewModel(
     }
 
     fun deleteSelected() {
+        deleteSelectedOrActive(fallbackClipId = null)
+    }
+
+    /**
+     * Complete Delete System: deletes the currently selected main video clip, overlay clip,
+     * audio clip, subtitle/text item, or sticker—with smart fallback to the active clip under
+     * the playhead—immediately updating timeline/preview and recording an Undo checkpoint.
+     */
+    fun deleteSelectedOrActive(fallbackClipId: Long? = null) {
         viewModelScope.launch {
             when (val sel = timelineEditFlow.value.selection) {
                 is TimelineSelection.MainClip -> {
@@ -1174,21 +1183,90 @@ class ProjectWorkspaceViewModel(
                     projectRepository.removeClip(projectId, sel.clipId)
                     clearSelection()
                     importFeedbackFlow.value = if (timelineEditFlow.value.magneticSnapEnabled) {
-                        "Clip deleted · Magnetic ripple closed gap"
+                        "Clip deleted · Undo available"
                     } else {
                         "Clip deleted"
                     }
                 }
                 is TimelineSelection.TrackItem -> {
+                    val item = uiState.value.trackItems.firstOrNull { it.id == sel.itemId }
+                    val label = when (item?.trackType) {
+                        TrackType.OVERLAY.id -> "Overlay clip deleted"
+                        TrackType.AUDIO.id -> "Audio clip deleted"
+                        TrackType.TEXT.id -> "Subtitle deleted"
+                        TrackType.STICKER.id -> "Sticker deleted"
+                        else -> "Layer deleted"
+                    }
                     checkpointForUndo()
                     projectRepository.removeTrackItem(projectId, sel.itemId)
                     clearSelection()
-                    importFeedbackFlow.value = "Layer deleted"
+                    importFeedbackFlow.value = "$label · Undo available"
                 }
                 TimelineSelection.None -> {
-                    importFeedbackFlow.value = "Tap a clip or track item to delete"
+                    val targetClipId = fallbackClipId
+                        ?: uiState.value.clips.firstOrNull()?.id
+                        ?: projectRepository.getClipsSnapshot(projectId).firstOrNull()?.id
+                    if (targetClipId != null) {
+                        checkpointForUndo()
+                        projectRepository.removeClip(projectId, targetClipId)
+                        clearSelection()
+                        importFeedbackFlow.value = "Active clip deleted · Undo available"
+                    } else {
+                        importFeedbackFlow.value = "Nothing selected to delete"
+                    }
                 }
             }
+        }
+    }
+
+    /**
+     * Removes the nearest keyframe at or near the playhead on the selected overlay/text layer
+     * or active video clip, checkpointed in Undo history.
+     */
+    fun deleteKeyframeAtPlayhead(
+        activeClipId: Long?,
+        selectedTrackItemId: Long?,
+        playheadMs: Long,
+        activeClipOffsetMs: Long,
+    ) {
+        viewModelScope.launch {
+            val allItems = projectRepository.getTrackItemsSnapshot(projectId)
+            val selectedItem = selectedTrackItemId?.let { id -> allItems.firstOrNull { it.id == id } }
+            if (selectedItem != null) {
+                val track = selectedItem.parsedKeyframes()
+                if (!track.isEmpty) {
+                    val localMs = (playheadMs - selectedItem.startMs).coerceIn(0L, selectedItem.durationMs.coerceAtLeast(1L))
+                    val targetKf = track.findNear(localMs, snapThresholdMs = 600L) ?: track.sortedKeyframes.last()
+                    val updated = track.deleteExact(targetKf.timeOffsetMs)
+                    checkpointForUndo()
+                    projectRepository.updateTrackItemKeyframes(projectId, selectedItem.id, updated)
+                    importFeedbackFlow.value = "Keyframe deleted · Undo available"
+                    return@launch
+                }
+            }
+            val allClips = projectRepository.getClipsSnapshot(projectId)
+            val clip = activeClipId?.let { id -> allClips.firstOrNull { it.id == id } }
+                ?: allClips.firstOrNull()
+            if (clip != null) {
+                val track = clip.parsedKeyframes()
+                if (!track.isEmpty) {
+                    val localMs = activeClipOffsetMs.coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+                    val targetKf = track.findNear(localMs, snapThresholdMs = 600L) ?: track.sortedKeyframes.last()
+                    val updated = track.deleteExact(targetKf.timeOffsetMs)
+                    checkpointForUndo()
+                    projectRepository.updateClipKeyframes(projectId, clip.id, updated)
+                    importFeedbackFlow.value = "Keyframe deleted · Undo available"
+                    return@launch
+                }
+            }
+            importFeedbackFlow.value = "No keyframe found on active clip or layer"
+        }
+    }
+
+    fun deleteCurrentProject(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            projectRepository.deleteProject(projectId)
+            onDeleted()
         }
     }
 
@@ -1936,6 +2014,190 @@ class ProjectWorkspaceViewModel(
         viewModelScope.launch {
             projectRepository.updateProjectThumbnail(projectId, clip.uri)
             importFeedbackFlow.value = "Cover set from ${clip.displayName}"
+        }
+    }
+
+    // --- Dark Animation Editor 30-Tool Actions (All Undo-Checkpointed) ---
+
+    fun zoomToFitAll(totalDurationMs: Long) {
+        val safeSec = ((totalDurationMs + 3_000L).coerceAtLeast(4_000L)) / 1000f
+        val targetDpPerSec = (290f / safeSec).coerceIn(24f, 120f)
+        timelineEditFlow.value = timelineEditFlow.value.copy(zoomDpPerSecond = targetDpPerSec)
+        importFeedbackFlow.value = "Timeline zoomed to fit all clips"
+    }
+
+    fun applySmartCrop(clipId: Long, aspectRatio: AspectRatioPreset) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val (l, t, r, b) = when (aspectRatio) {
+                AspectRatioPreset.RATIO_9_16 -> listOf(0.14f, 0.02f, 0.86f, 0.98f)
+                AspectRatioPreset.RATIO_1_1 -> listOf(0.10f, 0.10f, 0.90f, 0.90f)
+                else -> listOf(0.04f, 0.08f, 0.96f, 0.92f)
+            }
+            projectRepository.updateClipCrop(projectId, clipId, l, t, r, b)
+            importFeedbackFlow.value = "Smart Crop applied for ${aspectRatio.label}"
+        }
+    }
+
+    fun applyCollageLayout(preset: com.example.data.model.CollageLayoutPreset, playheadMs: Long) {
+        viewModelScope.launch {
+            checkpointForUndo()
+            val overlays = uiState.value.trackItems.filter { it.trackType == TrackType.OVERLAY.id }
+            val targets = if (overlays.isNotEmpty()) {
+                overlays
+            } else {
+                val baseClip = uiState.value.clips.firstOrNull()
+                if (baseClip != null) {
+                    val createdId = projectRepository.addTrackItem(
+                        projectId = projectId,
+                        trackType = TrackType.OVERLAY,
+                        label = "Collage · ${baseClip.displayName}",
+                        content = baseClip.uri,
+                        startMs = playheadMs,
+                        durationMs = baseClip.durationMs.coerceIn(2_000L, 6_000L),
+                    )
+                    projectRepository.getTrackItemsSnapshot(projectId).filter { it.id == createdId }
+                } else {
+                    emptyList()
+                }
+            }
+            if (targets.isEmpty()) {
+                importFeedbackFlow.value = "Import a video or photo to build a Collage"
+                return@launch
+            }
+            val slots: List<Triple<Float, Float, Float>> = when (preset) {
+                com.example.data.model.CollageLayoutPreset.SIDE_BY_SIDE -> listOf(
+                    Triple(0.74f, 0.50f, 0.52f),
+                    Triple(0.26f, 0.50f, 0.52f),
+                )
+                com.example.data.model.CollageLayoutPreset.TOP_BOTTOM -> listOf(
+                    Triple(0.50f, 0.74f, 0.52f),
+                    Triple(0.50f, 0.26f, 0.52f),
+                )
+                com.example.data.model.CollageLayoutPreset.PIP_CORNER -> listOf(
+                    Triple(0.76f, 0.24f, 0.42f),
+                    Triple(0.24f, 0.76f, 0.42f),
+                )
+                com.example.data.model.CollageLayoutPreset.GRID_2X2 -> listOf(
+                    Triple(0.26f, 0.26f, 0.46f),
+                    Triple(0.74f, 0.26f, 0.46f),
+                    Triple(0.26f, 0.74f, 0.46f),
+                    Triple(0.74f, 0.74f, 0.46f),
+                )
+            }
+            targets.forEachIndexed { idx, item ->
+                val (px, py, sc) = slots[idx % slots.size]
+                projectRepository.updateOverlayTrackProperties(
+                    projectId = projectId,
+                    itemId = item.id,
+                    posX = px,
+                    posY = py,
+                    scale = sc,
+                    rotationDegrees = 0f,
+                    opacity = item.opacity,
+                    blendMode = item.parsedBlendMode(),
+                    startMs = item.startMs,
+                    durationMs = item.durationMs,
+                )
+            }
+            importFeedbackFlow.value = "Collage layout '${preset.label}' applied"
+        }
+    }
+
+    fun applyBeatSyncKeyframes(clipId: Long, bpm: Int = 120) {
+        val clip = uiState.value.clips.firstOrNull { it.id == clipId } ?: return
+        viewModelScope.launch {
+            checkpointForUndo()
+            val beatIntervalMs = (60_000L / bpm.coerceIn(60, 200)).coerceAtLeast(300L)
+            var track = com.example.data.model.LayerKeyframeTrack.EMPTY
+            var t = 0L
+            var step = 0
+            while (t <= clip.durationMs && step < 24) {
+                val pulseScale = if (step % 2 == 0) 1.0f else 1.09f
+                track = track.upsertAt(
+                    timeOffsetMs = t,
+                    posX = 0.5f,
+                    posY = 0.5f,
+                    scale = pulseScale,
+                    rotationDeg = 0f,
+                    opacity = 1f,
+                    easing = com.example.data.model.KeyframeEasing.SMOOTH,
+                )
+                t += beatIntervalMs
+                step++
+            }
+            projectRepository.updateClipKeyframes(projectId, clip.id, track)
+            importFeedbackFlow.value = "Beat Sync applied (${track.size} synced pulses at $bpm BPM)"
+        }
+    }
+
+    fun applyClipOrOverlayProperty(
+        clipId: Long?,
+        itemId: Long?,
+        scale: Float,
+        posX: Float,
+        posY: Float,
+        rotationDeg: Float,
+        opacity: Float,
+        activeClipOffsetMs: Long,
+    ) {
+        viewModelScope.launch {
+            val item = itemId?.let { id -> uiState.value.trackItems.firstOrNull { it.id == id } }
+            if (item != null) {
+                checkpointForUndo()
+                projectRepository.updateOverlayTrackProperties(
+                    projectId = projectId,
+                    itemId = item.id,
+                    posX = posX.coerceIn(0f, 1f),
+                    posY = posY.coerceIn(0f, 1f),
+                    scale = scale.coerceIn(0.25f, 3f),
+                    rotationDegrees = rotationDeg,
+                    opacity = opacity.coerceIn(0.05f, 1f),
+                    blendMode = item.parsedBlendMode(),
+                    startMs = item.startMs,
+                    durationMs = item.durationMs,
+                )
+                importFeedbackFlow.value = "Layer property updated · ${(opacity * 100).toInt()}% opacity"
+                return@launch
+            }
+            val clip = clipId?.let { id -> uiState.value.clips.firstOrNull { it.id == id } }
+                ?: uiState.value.clips.firstOrNull()
+                ?: return@launch
+            checkpointForUndo()
+            val offset = activeClipOffsetMs.coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+            val updatedTrack = clip.parsedKeyframes().upsertAt(
+                timeOffsetMs = offset,
+                posX = posX.coerceIn(0f, 1f),
+                posY = posY.coerceIn(0f, 1f),
+                scale = scale.coerceIn(0.25f, 3f),
+                rotationDeg = rotationDeg,
+                opacity = opacity.coerceIn(0.05f, 1f),
+                easing = com.example.data.model.KeyframeEasing.SMOOTH,
+            )
+            projectRepository.updateClipKeyframes(projectId, clip.id, updatedTrack)
+            importFeedbackFlow.value = "Clip property updated · ${(opacity * 100).toInt()}% opacity"
+        }
+    }
+
+    fun replaceClipWithUri(clipId: Long, uri: Uri) {
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                val imported = mediaImportManager.importUris(
+                    projectId = projectId,
+                    uris = listOf(uri),
+                    defaultPhotoDurationMs = slideshowSettingsFlow.value.defaultSlideDurationMs,
+                ).firstOrNull()
+                if (imported != null) {
+                    checkpointForUndo()
+                    projectRepository.replaceClipMedia(projectId, clipId, imported)
+                    importFeedbackFlow.value = "Clip replaced with ${imported.displayName}"
+                } else {
+                    importFeedbackFlow.value = "Could not load replacement media"
+                }
+            } finally {
+                isImportingFlow.value = false
+            }
         }
     }
 

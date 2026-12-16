@@ -171,94 +171,100 @@ fun CartoonLayerManager(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    val seatNote = if (!layer.attachedVehicleId.isNullOrBlank() && layer.seatRole != CartoonSeatRole.NONE) {
+                                        " · ${layer.seatRole.label}"
+                                    } else {
+                                        ""
+                                    }
                                     Text(
-                                        text = "${layer.layerType.displayLabel} · Z${layer.zOrder} · ${TimeFormatter.formatDuration(layer.startMs)}–${TimeFormatter.formatDuration(layer.endMs)}",
+                                        text = "${layer.layerType.displayLabel}$seatNote · Z${layer.zOrder} · ${TimeFormatter.formatDuration(layer.startMs)}–${TimeFormatter.formatDuration(layer.endMs)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
 
-                            // Row of compact Layer Controls: Hide/Show, Lock/Unlock, Rename, Reorder, Duplicate, Delete
-                            Row(
+                            // Row of Layer Controls: Hide/Show, Lock/Unlock, Rename, Reorder, Duplicate, Delete (full 48.dp touch targets)
+                            androidx.compose.foundation.lazy.LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                IconButton(
-                                    onClick = { onToggleVisible(layer.layerId) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_vis_${layer.layerId}"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (layer.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                        contentDescription = if (layer.isVisible) "Hide layer" else "Show layer",
-                                        tint = if (layer.isVisible) ElectricCyan else TextMuted,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                item("vis") {
+                                    IconButton(
+                                        onClick = { onToggleVisible(layer.layerId) },
+                                        modifier = Modifier.testTag("cartoon_layer_vis_${layer.layerId}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (layer.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (layer.isVisible) "Hide layer" else "Show layer",
+                                            tint = if (layer.isVisible) ElectricCyan else TextMuted,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { onToggleLock(layer.layerId) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_lock_${layer.layerId}"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (layer.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                        contentDescription = if (layer.isLocked) "Unlock layer" else "Lock layer",
-                                        tint = if (layer.isLocked) StatusCrimson else TextSecondary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                item("lock") {
+                                    IconButton(
+                                        onClick = { onToggleLock(layer.layerId) },
+                                        modifier = Modifier.testTag("cartoon_layer_lock_${layer.layerId}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (layer.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                            contentDescription = if (layer.isLocked) "Unlock layer" else "Lock layer",
+                                            tint = if (layer.isLocked) StatusCrimson else TextSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        renamingLayer = layer
-                                        renameDraft = layer.label
-                                    },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_rename_${layer.layerId}"),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Edit,
-                                        contentDescription = "Rename layer",
-                                        tint = ProGold,
-                                        modifier = Modifier.size(17.dp),
-                                    )
+                                item("rename") {
+                                    IconButton(
+                                        onClick = {
+                                            renamingLayer = layer
+                                            renameDraft = layer.label
+                                        },
+                                        modifier = Modifier.testTag("cartoon_layer_rename_${layer.layerId}"),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = "Rename layer",
+                                            tint = ProGold,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { onMoveZ(layer.layerId, +1) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_up_${layer.layerId}"),
-                                ) {
-                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move layer up", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                item("up") {
+                                    IconButton(
+                                        onClick = { onMoveZ(layer.layerId, +1) },
+                                        modifier = Modifier.testTag("cartoon_layer_up_${layer.layerId}"),
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move layer up", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { onMoveZ(layer.layerId, -1) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_down_${layer.layerId}"),
-                                ) {
-                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move layer down", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                item("down") {
+                                    IconButton(
+                                        onClick = { onMoveZ(layer.layerId, -1) },
+                                        modifier = Modifier.testTag("cartoon_layer_down_${layer.layerId}"),
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move layer down", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { onDuplicate(layer.layerId) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_dup_${layer.layerId}"),
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate layer", tint = ElectricBlueBright, modifier = Modifier.size(17.dp))
+                                item("dup") {
+                                    IconButton(
+                                        onClick = { onDuplicate(layer.layerId) },
+                                        modifier = Modifier.testTag("cartoon_layer_dup_${layer.layerId}"),
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate layer", tint = ElectricBlueBright, modifier = Modifier.size(17.dp))
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { onDelete(layer.layerId) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("cartoon_layer_del_${layer.layerId}"),
-                                ) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete layer", tint = StatusCrimson, modifier = Modifier.size(18.dp))
+                                item("del") {
+                                    IconButton(
+                                        onClick = { onDelete(layer.layerId) },
+                                        modifier = Modifier.testTag("cartoon_layer_del_${layer.layerId}"),
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete layer", tint = StatusCrimson, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }

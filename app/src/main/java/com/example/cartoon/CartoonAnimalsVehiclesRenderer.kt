@@ -356,6 +356,87 @@ object CartoonAnimalsVehiclesRenderer {
         fill.shader = null
     }
 
+    fun drawDukaanShopScene(canvas: Canvas, w: Float, h: Float, timeMs: Long) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val stroke = strokePaint(min(w, h), 255, 0.0042f)
+        val tSec = timeMs / 1000f
+
+        // Warm interior/exterior dukaan shop wall
+        fill.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.72f,
+            intArrayOf(0xFFFFFBEB.toInt(), 0xFFFEF3C7.toInt(), 0xFFFDE68A.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, w, h, fill)
+        fill.shader = null
+
+        // Red-and-cream striped shop awning at top
+        val awningH = h * 0.14f
+        val stripes = 8
+        val sw = w / stripes
+        val sway = sin(tSec * 2.0f) * 2.5f
+        for (i in 0 until stripes) {
+            fill.color = if (i % 2 == 0) 0xFFDC2626.toInt() else 0xFFFFFBEB.toInt()
+            val sr = RectF(i * sw, 0f, (i + 1) * sw, awningH + sway)
+            canvas.drawRect(sr, fill)
+            canvas.drawOval(RectF(i * sw, awningH - 12f + sway, (i + 1) * sw, awningH + 14f + sway), fill)
+        }
+        canvas.drawLine(0f, awningH + sway, w, awningH + sway, stroke)
+
+        // Signboard "DUKAAN"
+        val signRect = RectF(w * 0.24f, h * 0.06f, w * 0.76f, h * 0.15f)
+        fill.color = 0xFF1E293B.toInt()
+        canvas.drawRoundRect(signRect, 10f, 10f, fill)
+        canvas.drawRoundRect(signRect, 10f, 10f, stroke)
+        val signText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFACC15.toInt()
+            textAlign = Paint.Align.CENTER
+            textSize = min(w, h) * 0.052f
+            isFakeBoldText = true
+        }
+        canvas.drawText("★ DUKAAN ★", signRect.centerX(), signRect.centerY() + signText.textSize * 0.35f, signText)
+
+        // Wooden display shelves packed with jars & boxes
+        val shelfYs = floatArrayOf(0.28f, 0.43f)
+        val jarColors = intArrayOf(0xFFEF4444.toInt(), 0xFF10B981.toInt(), 0xFFF59E0B.toInt(), 0xFF3B82F6.toInt(), 0xFFEC4899.toInt())
+        for ((rowIdx, yFrac) in shelfYs.withIndex()) {
+            val sy = h * yFrac
+            fill.color = 0xFF78350F.toInt()
+            val plank = RectF(w * 0.08f, sy, w * 0.92f, sy + h * 0.025f)
+            canvas.drawRoundRect(plank, 5f, 5f, fill)
+            canvas.drawRoundRect(plank, 5f, 5f, stroke)
+            for (j in 0..5) {
+                val jx = w * (0.14f + j * 0.13f)
+                val jarH = h * (0.085f + ((j + rowIdx) % 2) * 0.02f)
+                val jarRect = RectF(jx, sy - jarH, jx + w * 0.075f, sy)
+                fill.color = jarColors[(j + rowIdx * 2) % jarColors.size]
+                canvas.drawRoundRect(jarRect, 6f, 6f, fill)
+                canvas.drawRoundRect(jarRect, 6f, 6f, stroke)
+                // Jar lid
+                fill.color = 0xFFF8FAFC.toInt()
+                canvas.drawRoundRect(RectF(jarRect.left - 2f, jarRect.top - 5f, jarRect.right + 2f, jarRect.top + 4f), 3f, 3f, fill)
+            }
+        }
+
+        // Foreground tiled floor + wooden shop counter
+        fill.color = 0xFFCBD5E1.toInt()
+        canvas.drawRect(0f, h * 0.72f, w, h, fill)
+        fill.color = 0xFFB45309.toInt()
+        val counter = RectF(w * 0.06f, h * 0.57f, w * 0.94f, h * 0.76f)
+        canvas.drawRoundRect(counter, 10f, 10f, fill)
+        canvas.drawRoundRect(counter, 10f, 10f, stroke)
+        fill.color = 0xFF92400E.toInt()
+        canvas.drawRoundRect(RectF(counter.left - 8f, counter.top - h * 0.025f, counter.right + 8f, counter.top + h * 0.02f), 8f, 8f, fill)
+        canvas.drawRoundRect(RectF(counter.left - 8f, counter.top - h * 0.025f, counter.right + 8f, counter.top + h * 0.02f), 8f, 8f, stroke)
+
+        // Hanging marigold garland glow on counter edge
+        val lampGlow = 0.75f + 0.25f * sin(tSec * 3.0f)
+        fill.color = Color.argb((lampGlow * 120).roundToInt(), 251, 191, 36)
+        canvas.drawCircle(w * 0.16f, h * 0.20f, min(w, h) * 0.035f, fill)
+        canvas.drawCircle(w * 0.84f, h * 0.20f, min(w, h) * 0.035f, fill)
+    }
+
     // -------------------------------------------------------------------------
     // 2. ARTICULATED ANIMATED ANIMALS & VEHICLES DISPATCHER
     // -------------------------------------------------------------------------
@@ -378,33 +459,88 @@ object CartoonAnimalsVehiclesRenderer {
         val secondary = withAlpha(spec.pantsColorArgb, alphaInt)
         val accent = withAlpha(spec.hairColorArgb, alphaInt)
         val isSitting = spec.animationType == CartoonAnimationType.SIT
+        val isSleeping = spec.animationType == CartoonAnimationType.SLEEP
         val isRunning = spec.animationType == CartoonAnimationType.RUN
         val isMoving = spec.animationType == CartoonAnimationType.WALK_SLIDE ||
             spec.animationType == CartoonAnimationType.RUN ||
+            spec.animationType == CartoonAnimationType.PACE_ROAM ||
             spec.animationType == CartoonAnimationType.SLIDE
 
-        // Soft ground shadow
+        // Soft ground shadow (wider when sleeping)
         fill.color = Color.argb((alphaInt * 0.26f).roundToInt(), 0, 0, 0)
-        canvas.drawOval(RectF(-unit * 0.56f, unit * 0.44f, unit * 0.56f, unit * 0.58f), fill)
+        if (isSleeping && !spec.actorKind.isVehicle) {
+            canvas.drawOval(RectF(-unit * 0.62f, unit * 0.36f, unit * 0.62f, unit * 0.54f), fill)
+        } else {
+            canvas.drawOval(RectF(-unit * 0.56f, unit * 0.44f, unit * 0.56f, unit * 0.58f), fill)
+        }
+
+        canvas.save()
+        if (isSleeping && !spec.actorKind.isVehicle) {
+            // Animals lie/curl flat near the ground while sleeping
+            canvas.translate(0f, unit * 0.20f)
+            canvas.scale(1.06f, 0.84f)
+        } else if (isSitting && (spec.actorKind == CartoonActorKind.HORSE || spec.actorKind == CartoonActorKind.COW || spec.actorKind == CartoonActorKind.BULL)) {
+            // Large quadrupeds lower haunches noticeably when seated
+            canvas.translate(0f, unit * 0.14f)
+        }
 
         when (spec.actorKind) {
-            CartoonActorKind.HORSE -> drawHorse(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt)
-            CartoonActorKind.DOG -> drawDog(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt)
-            CartoonActorKind.CAT -> drawCat(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt)
-            CartoonActorKind.COW -> drawCow(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt)
+            CartoonActorKind.HORSE -> drawHorse(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt, isSleeping)
+            CartoonActorKind.DOG -> drawDog(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt, isSleeping)
+            CartoonActorKind.CAT -> drawCat(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt, isSleeping)
+            CartoonActorKind.COW -> drawCow(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt, isSleeping)
+            CartoonActorKind.BULL -> drawBull(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, breatheScaleY, isSitting, lipSync, expression, globalTimeMs, alphaInt, isSleeping)
             CartoonActorKind.CAR -> drawCar(canvas, unit, primary, secondary, accent, ink, fill, isMoving, isRunning, globalTimeMs, alphaInt)
             CartoonActorKind.BIKE -> drawBike(canvas, unit, primary, secondary, accent, ink, fill, isMoving, isRunning, globalTimeMs, alphaInt)
+            CartoonActorKind.AUTO -> drawAuto(canvas, unit, primary, secondary, accent, ink, fill, isMoving, isRunning, globalTimeMs, alphaInt)
             CartoonActorKind.BUS -> drawBus(canvas, unit, primary, secondary, accent, ink, fill, isMoving, isRunning, globalTimeMs, alphaInt)
             CartoonActorKind.TRUCK -> drawTruck(canvas, unit, primary, secondary, accent, ink, fill, isMoving, isRunning, globalTimeMs, alphaInt)
+            CartoonActorKind.BULLOCK_CART -> drawBullockCart(canvas, unit, primary, secondary, accent, ink, fill, walkCycle, isMoving, isRunning, globalTimeMs, alphaInt)
             CartoonActorKind.PERSON -> Unit
+        }
+        canvas.restore()
+
+        if (isSleeping && !spec.actorKind.isVehicle) {
+            drawSleepingZzz(canvas, unit, globalTimeMs, alphaInt)
+        }
+    }
+
+    private fun drawSleepingZzz(canvas: Canvas, unit: Float, globalTimeMs: Long, alphaInt: Int) {
+        val phase = (globalTimeMs % 1800L) / 1800f
+        val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(alphaInt, 125, 211, 252)
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        for (i in 0..2) {
+            val p = (phase + i * 0.33f) % 1f
+            zPaint.alpha = ((1f - p) * alphaInt).roundToInt().coerceIn(20, 255)
+            zPaint.textSize = max(12f, unit * (0.14f + p * 0.12f))
+            canvas.drawText(
+                "Z",
+                unit * (0.34f + p * 0.24f),
+                -unit * (0.30f + p * 0.34f),
+                zPaint,
+            )
         }
     }
 
     private fun isBlinking(globalTimeMs: Long): Boolean = (globalTimeMs % 3400L) in 0L..120L
 
-    private fun drawAnimalEye(canvas: Canvas, cx: Float, cy: Float, r: Float, ink: Paint, fill: Paint, expression: CartoonExpression, globalTimeMs: Long, alphaInt: Int) {
-        if (isBlinking(globalTimeMs)) {
-            canvas.drawLine(cx - r, cy, cx + r, cy, ink)
+    private fun drawAnimalEye(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        ink: Paint,
+        fill: Paint,
+        expression: CartoonExpression,
+        globalTimeMs: Long,
+        alphaInt: Int,
+        isSleeping: Boolean = false,
+    ) {
+        if (isSleeping || isBlinking(globalTimeMs)) {
+            canvas.drawArc(RectF(cx - r, cy - r * 0.4f, cx + r, cy + r * 0.6f), 15f, 150f, false, ink)
             return
         }
         fill.color = Color.argb(alphaInt, 255, 255, 255)
@@ -417,6 +553,28 @@ object CartoonAnimalsVehiclesRenderer {
         if (expression == CartoonExpression.ANGRY) {
             canvas.drawLine(cx - r * 1.1f, cy - r * 1.1f, cx + r * 0.9f, cy - r * 0.45f, ink)
         }
+    }
+
+    private fun drawFoldedQuadrupedLegs(
+        canvas: Canvas,
+        u: Float,
+        coat: Int,
+        hoof: Int,
+        ink: Paint,
+        fill: Paint,
+    ) {
+        fill.color = coat
+        // Tucked rear haunch & folded horizontal shin + hoof
+        val rearFold = RectF(-u * 0.42f, u * 0.12f, -u * 0.08f, u * 0.28f)
+        canvas.drawRoundRect(rearFold, u * 0.06f, u * 0.06f, fill)
+        canvas.drawRoundRect(rearFold, u * 0.06f, u * 0.06f, ink)
+        // Tucked front knees & horizontal forelegs
+        val frontFold = RectF(u * 0.10f, u * 0.14f, u * 0.42f, u * 0.28f)
+        canvas.drawRoundRect(frontFold, u * 0.06f, u * 0.06f, fill)
+        canvas.drawRoundRect(frontFold, u * 0.06f, u * 0.06f, ink)
+        fill.color = hoof
+        canvas.drawRect(-u * 0.14f, u * 0.14f, -u * 0.06f, u * 0.28f, fill)
+        canvas.drawRect(u * 0.35f, u * 0.15f, u * 0.43f, u * 0.28f, fill)
     }
 
     private fun drawHorse(
@@ -434,10 +592,10 @@ object CartoonAnimalsVehiclesRenderer {
         expression: CartoonExpression,
         globalTimeMs: Long,
         alphaInt: Int,
+        isSleeping: Boolean = false,
     ) {
         val swing = walkCycle * u * 0.16f
-        val tailWag = sin(globalTimeMs / 180.0).toFloat() * u * 0.08f
-        val legH = if (isSitting) u * 0.20f else u * 0.38f
+        val tailWag = if (isSleeping) 0f else sin(globalTimeMs / 180.0).toFloat() * u * 0.08f
 
         // Flowing horse tail
         val tail = Path().apply {
@@ -450,22 +608,38 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawPath(tail, fill)
         canvas.drawPath(tail, ink)
 
-        // Back & Front 4 legs
-        val legXs = floatArrayOf(-u * 0.34f, -u * 0.20f, u * 0.18f, u * 0.32f)
-        val legPhases = floatArrayOf(swing, -swing, -swing, swing)
-        for (i in 0..3) {
-            val lx = legXs[i] + legPhases[i] * 0.65f
-            val legRect = RectF(lx - u * 0.055f, u * 0.12f, lx + u * 0.055f, u * 0.12f + legH)
-            fill.color = if (i % 2 == 0) coat else mane
-            canvas.drawRoundRect(legRect, u * 0.04f, u * 0.04f, fill)
-            canvas.drawRoundRect(legRect, u * 0.04f, u * 0.04f, ink)
-            // Hoof
+        // Back & Front 4 legs (folded when sleeping; seated rear tuck + upright forelegs when sitting)
+        if (isSleeping) {
+            drawFoldedQuadrupedLegs(canvas, u, coat, hoof, ink, fill)
+        } else if (isSitting) {
+            fill.color = coat
+            val rearHaunch = RectF(-u * 0.42f, u * 0.10f, -u * 0.08f, u * 0.30f)
+            canvas.drawRoundRect(rearHaunch, u * 0.07f, u * 0.07f, fill)
+            canvas.drawRoundRect(rearHaunch, u * 0.07f, u * 0.07f, ink)
+            val frontLegL = RectF(u * 0.18f, u * 0.08f, u * 0.29f, u * 0.34f)
+            val frontLegR = RectF(u * 0.31f, u * 0.08f, u * 0.42f, u * 0.34f)
+            canvas.drawRoundRect(frontLegL, u * 0.04f, u * 0.04f, fill); canvas.drawRoundRect(frontLegL, u * 0.04f, u * 0.04f, ink)
+            canvas.drawRoundRect(frontLegR, u * 0.04f, u * 0.04f, fill); canvas.drawRoundRect(frontLegR, u * 0.04f, u * 0.04f, ink)
             fill.color = hoof
-            canvas.drawRect(lx - u * 0.058f, legRect.bottom - u * 0.065f, lx + u * 0.058f, legRect.bottom, fill)
+            canvas.drawRect(frontLegL.left, frontLegL.bottom - u * 0.055f, frontLegL.right, frontLegL.bottom, fill)
+            canvas.drawRect(frontLegR.left, frontLegR.bottom - u * 0.055f, frontLegR.right, frontLegR.bottom, fill)
+        } else {
+            val legXs = floatArrayOf(-u * 0.34f, -u * 0.20f, u * 0.18f, u * 0.32f)
+            val legPhases = floatArrayOf(swing, -swing, -swing, swing)
+            for (i in 0..3) {
+                val lx = legXs[i] + legPhases[i] * 0.65f
+                val legRect = RectF(lx - u * 0.055f, u * 0.12f, lx + u * 0.055f, u * 0.50f)
+                fill.color = if (i % 2 == 0) coat else mane
+                canvas.drawRoundRect(legRect, u * 0.04f, u * 0.04f, fill)
+                canvas.drawRoundRect(legRect, u * 0.04f, u * 0.04f, ink)
+                fill.color = hoof
+                canvas.drawRect(lx - u * 0.058f, legRect.bottom - u * 0.065f, lx + u * 0.058f, legRect.bottom, fill)
+            }
         }
 
         // Body & Saddle
         canvas.save()
+        if (isSitting && !isSleeping) canvas.rotate(-12f, 0f, u * 0.14f)
         canvas.scale(1f, breatheScaleY, 0f, u * 0.14f)
         fill.color = coat
         val body = RectF(-u * 0.44f, -u * 0.16f, u * 0.40f, u * 0.22f)
@@ -477,7 +651,11 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawRoundRect(RectF(-u * 0.16f, -u * 0.17f, u * 0.14f, u * 0.02f), u * 0.05f, u * 0.05f, fill)
         canvas.drawRoundRect(RectF(-u * 0.16f, -u * 0.17f, u * 0.14f, u * 0.02f), u * 0.05f, u * 0.05f, ink)
 
-        // Neck & Mane
+        // Neck & Mane (head lowers peacefully when sleeping)
+        if (isSleeping) {
+            canvas.translate(0f, u * 0.22f)
+            canvas.rotate(14f, u * 0.30f, -u * 0.10f)
+        }
         val neck = Path().apply {
             moveTo(u * 0.20f, -u * 0.06f)
             lineTo(u * 0.36f, -u * 0.44f)
@@ -519,10 +697,10 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawPath(ear, ink)
 
         // Eye & talking/neighing mouth
-        drawAnimalEye(canvas, u * 0.47f, -u * 0.45f, u * 0.052f, ink, fill, expression, globalTimeMs, alphaInt)
+        drawAnimalEye(canvas, u * 0.47f, -u * 0.45f, u * 0.052f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
         fill.color = Color.argb(alphaInt, 20, 24, 36)
         canvas.drawCircle(u * 0.65f, -u * 0.42f, u * 0.018f, fill)
-        if (lipSync.openness > 0.08f) {
+        if (!isSleeping && lipSync.openness > 0.08f) {
             fill.color = Color.argb(alphaInt, 185, 28, 28)
             val mH = u * (0.025f + lipSync.openness * 0.055f)
             canvas.drawOval(RectF(u * 0.54f, -u * 0.36f, u * 0.69f, -u * 0.36f + mH), fill)
@@ -548,20 +726,30 @@ object CartoonAnimalsVehiclesRenderer {
         expression: CartoonExpression,
         globalTimeMs: Long,
         alphaInt: Int,
+        isSleeping: Boolean = false,
     ) {
         val swing = walkCycle * u * 0.13f
-        val tailWag = sin(globalTimeMs / 110.0).toFloat() * u * 0.11f
+        val tailWag = if (isSleeping) 0f else sin(globalTimeMs / 110.0).toFloat() * u * 0.11f
 
-        // Happy wagging tail
+        // Happy wagging tail (or curled down when sleeping)
         val tailPaint = Paint(ink).apply {
             color = fur
             strokeWidth = max(4f, u * 0.08f)
         }
-        canvas.drawLine(-u * 0.32f, 0f, -u * 0.52f + tailWag * 0.3f, -u * 0.22f + tailWag, tailPaint)
-        canvas.drawLine(-u * 0.32f, 0f, -u * 0.52f + tailWag * 0.3f, -u * 0.22f + tailWag, ink)
+        if (isSleeping) {
+            canvas.drawArc(RectF(-u * 0.54f, u * 0.04f, -u * 0.24f, u * 0.26f), 90f, 160f, false, tailPaint)
+        } else {
+            canvas.drawLine(-u * 0.32f, 0f, -u * 0.52f + tailWag * 0.3f, -u * 0.22f + tailWag, tailPaint)
+            canvas.drawLine(-u * 0.32f, 0f, -u * 0.52f + tailWag * 0.3f, -u * 0.22f + tailWag, ink)
+        }
 
-        // Legs (sit pose tucks rear legs)
-        if (isSitting) {
+        // Legs (sit pose tucks rear haunches & keeps front paws planted; sleep tucks all paws forward flat)
+        if (isSleeping) {
+            fill.color = fur
+            val tuckedPaw = RectF(u * 0.14f, u * 0.16f, u * 0.44f, u * 0.28f)
+            canvas.drawRoundRect(tuckedPaw, u * 0.05f, u * 0.05f, fill)
+            canvas.drawRoundRect(tuckedPaw, u * 0.05f, u * 0.05f, ink)
+        } else if (isSitting) {
             fill.color = fur
             canvas.drawOval(RectF(-u * 0.34f, u * 0.16f, -u * 0.06f, u * 0.44f), fill)
             canvas.drawOval(RectF(-u * 0.34f, u * 0.16f, -u * 0.06f, u * 0.44f), ink)
@@ -584,7 +772,11 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.save()
         canvas.scale(1f, breatheScaleY, 0f, u * 0.16f)
         fill.color = fur
-        val body = if (isSitting) RectF(-u * 0.32f, -u * 0.16f, u * 0.26f, u * 0.30f) else RectF(-u * 0.36f, -u * 0.10f, u * 0.32f, u * 0.24f)
+        val body = when {
+            isSleeping -> RectF(-u * 0.40f, -u * 0.04f, u * 0.34f, u * 0.26f)
+            isSitting -> RectF(-u * 0.32f, -u * 0.16f, u * 0.26f, u * 0.30f)
+            else -> RectF(-u * 0.36f, -u * 0.10f, u * 0.32f, u * 0.24f)
+        }
         canvas.drawRoundRect(body, u * 0.16f, u * 0.16f, fill)
         canvas.drawRoundRect(body, u * 0.16f, u * 0.16f, ink)
 
@@ -598,7 +790,10 @@ object CartoonAnimalsVehiclesRenderer {
         fill.color = Color.argb(alphaInt, 250, 204, 21)
         canvas.drawCircle(u * 0.32f, -u * 0.02f, u * 0.04f, fill)
 
-        // Dog head & snout
+        // Dog head resting lower on paws when sleeping
+        if (isSleeping) {
+            canvas.translate(u * 0.04f, u * 0.20f)
+        }
         fill.color = fur
         canvas.drawCircle(u * 0.32f, -u * 0.28f, u * 0.22f, fill)
         canvas.drawCircle(u * 0.32f, -u * 0.28f, u * 0.22f, ink)
@@ -617,14 +812,13 @@ object CartoonAnimalsVehiclesRenderer {
         // Nose, Eye & Barking / Talking mouth
         fill.color = Color.argb(alphaInt, 20, 24, 36)
         canvas.drawOval(RectF(u * 0.56f, -u * 0.30f, u * 0.64f, -u * 0.23f), fill)
-        drawAnimalEye(canvas, u * 0.38f, -u * 0.33f, u * 0.055f, ink, fill, expression, globalTimeMs, alphaInt)
+        drawAnimalEye(canvas, u * 0.38f, -u * 0.33f, u * 0.055f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
 
-        if (lipSync.openness > 0.08f) {
+        if (!isSleeping && lipSync.openness > 0.08f) {
             fill.color = Color.argb(alphaInt, 220, 38, 38)
             val mH = u * (0.04f + lipSync.openness * 0.075f)
             canvas.drawOval(RectF(u * 0.45f, -u * 0.20f, u * 0.60f, -u * 0.20f + mH), fill)
             canvas.drawOval(RectF(u * 0.45f, -u * 0.20f, u * 0.60f, -u * 0.20f + mH), ink)
-            // Cute pink tongue
             fill.color = Color.argb(alphaInt, 251, 113, 133)
             canvas.drawOval(RectF(u * 0.49f, -u * 0.15f, u * 0.56f, -u * 0.12f + mH * 0.7f), fill)
         } else {
@@ -648,24 +842,29 @@ object CartoonAnimalsVehiclesRenderer {
         expression: CartoonExpression,
         globalTimeMs: Long,
         alphaInt: Int,
+        isSleeping: Boolean = false,
     ) {
         val swing = walkCycle * u * 0.12f
-        val tailSway = sin(globalTimeMs / 260.0).toFloat() * u * 0.10f
+        val tailSway = if (isSleeping) 0f else sin(globalTimeMs / 260.0).toFloat() * u * 0.10f
 
-        // Curled cat tail
-        val tailPath = Path().apply {
-            moveTo(-u * 0.28f, u * 0.08f)
-            cubicTo(-u * 0.56f, -u * 0.06f, -u * 0.58f + tailSway, -u * 0.36f, -u * 0.38f + tailSway, -u * 0.38f)
-        }
+        // Curled cat tail (wrapped snugly when sleeping)
         val tailPaint = Paint(ink).apply {
             color = coat
             strokeWidth = max(4f, u * 0.075f)
         }
-        canvas.drawPath(tailPath, tailPaint)
-        canvas.drawPath(tailPath, ink)
+        if (isSleeping) {
+            canvas.drawArc(RectF(-u * 0.42f, -u * 0.02f, u * 0.04f, u * 0.26f), 110f, 200f, false, tailPaint)
+        } else {
+            val tailPath = Path().apply {
+                moveTo(-u * 0.28f, u * 0.08f)
+                cubicTo(-u * 0.56f, -u * 0.06f, -u * 0.58f + tailSway, -u * 0.36f, -u * 0.38f + tailSway, -u * 0.38f)
+            }
+            canvas.drawPath(tailPath, tailPaint)
+            canvas.drawPath(tailPath, ink)
+        }
 
-        // Legs
-        if (!isSitting) {
+        // Legs (standing/walking vs upright sit vs sleeping tucked paws)
+        if (!isSitting && !isSleeping) {
             val legXs = floatArrayOf(-u * 0.22f, -u * 0.10f, u * 0.12f, u * 0.24f)
             val phases = floatArrayOf(swing, -swing, -swing, swing)
             for (i in 0..3) {
@@ -681,18 +880,22 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.save()
         canvas.scale(1f, breatheScaleY, 0f, u * 0.20f)
         fill.color = coat
-        val body = if (isSitting) RectF(-u * 0.26f, -u * 0.10f, u * 0.22f, u * 0.44f) else RectF(-u * 0.30f, -u * 0.06f, u * 0.28f, u * 0.24f)
+        val body = when {
+            isSleeping -> RectF(-u * 0.34f, -u * 0.04f, u * 0.26f, u * 0.26f)
+            isSitting -> RectF(-u * 0.26f, -u * 0.10f, u * 0.22f, u * 0.44f)
+            else -> RectF(-u * 0.30f, -u * 0.06f, u * 0.28f, u * 0.24f)
+        }
         canvas.drawRoundRect(body, u * 0.15f, u * 0.15f, fill)
         canvas.drawRoundRect(body, u * 0.15f, u * 0.15f, ink)
 
         // Tabby stripes
         fill.color = stripe
-        canvas.drawRoundRect(RectF(-u * 0.12f, -u * 0.05f, -u * 0.04f, u * 0.06f), 4f, 4f, fill)
-        canvas.drawRoundRect(RectF(u * 0.02f, -u * 0.05f, u * 0.10f, u * 0.06f), 4f, 4f, fill)
+        canvas.drawRoundRect(RectF(-u * 0.12f, -u * 0.03f, -u * 0.04f, u * 0.07f), 4f, 4f, fill)
+        canvas.drawRoundRect(RectF(u * 0.02f, -u * 0.03f, u * 0.10f, u * 0.07f), 4f, 4f, fill)
 
-        // Cat head & pointy ears
+        // Cat head & pointy ears (tucked down when sleeping)
         val headX = u * 0.24f
-        val headY = -u * 0.22f
+        val headY = if (isSleeping) -u * 0.04f else -u * 0.22f
         val headR = u * 0.21f
         val earL = Path().apply {
             moveTo(headX - headR * 0.72f, headY - headR * 0.45f)
@@ -720,8 +923,8 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawCircle(headX + headR * 0.22f, headY + headR * 0.14f, headR * 0.14f, fill)
 
         // Eyes & whiskers
-        drawAnimalEye(canvas, headX - headR * 0.26f, headY - headR * 0.12f, headR * 0.26f, ink, fill, expression, globalTimeMs, alphaInt)
-        drawAnimalEye(canvas, headX + headR * 0.46f, headY - headR * 0.12f, headR * 0.26f, ink, fill, expression, globalTimeMs, alphaInt)
+        drawAnimalEye(canvas, headX - headR * 0.26f, headY - headR * 0.12f, headR * 0.26f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
+        drawAnimalEye(canvas, headX + headR * 0.46f, headY - headR * 0.12f, headR * 0.26f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
 
         val whisker = Paint(ink).apply { strokeWidth = max(1.5f, u * 0.015f) }
         canvas.drawLine(headX - headR * 0.45f, headY + headR * 0.20f, headX - headR * 1.15f, headY + headR * 0.10f, whisker)
@@ -730,7 +933,7 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawLine(headX + headR * 0.55f, headY + headR * 0.34f, headX + headR * 1.25f, headY + headR * 0.42f, whisker)
 
         // Meow / Talking mouth
-        if (lipSync.openness > 0.08f) {
+        if (!isSleeping && lipSync.openness > 0.08f) {
             fill.color = Color.argb(alphaInt, 225, 29, 72)
             val mH = headR * (0.20f + lipSync.openness * 0.35f)
             canvas.drawOval(RectF(headX + headR * 0.02f, headY + headR * 0.28f, headX + headR * 0.42f, headY + headR * 0.28f + mH), fill)
@@ -756,31 +959,48 @@ object CartoonAnimalsVehiclesRenderer {
         expression: CartoonExpression,
         globalTimeMs: Long,
         alphaInt: Int,
+        isSleeping: Boolean = false,
     ) {
         val swing = walkCycle * u * 0.14f
-        val legH = if (isSitting) u * 0.18f else u * 0.36f
 
         // Tail with tuft
-        val sway = sin(globalTimeMs / 240.0).toFloat() * u * 0.06f
+        val sway = if (isSleeping) 0f else sin(globalTimeMs / 240.0).toFloat() * u * 0.06f
         canvas.drawLine(-u * 0.44f, 0f, -u * 0.56f + sway, u * 0.24f, ink)
         fill.color = spotColor
         canvas.drawOval(RectF(-u * 0.61f + sway, u * 0.20f, -u * 0.51f + sway, u * 0.34f), fill)
 
-        // 4 Legs
-        val legXs = floatArrayOf(-u * 0.34f, -u * 0.18f, u * 0.16f, u * 0.32f)
-        val phases = floatArrayOf(swing, -swing, -swing, swing)
-        for (i in 0..3) {
-            val lx = legXs[i] + phases[i] * 0.55f
-            val r = RectF(lx - u * 0.056f, u * 0.14f, lx + u * 0.056f, u * 0.14f + legH)
+        // 4 Legs (folded flat when sleeping; tucked haunch + front legs when sitting)
+        if (isSleeping) {
+            drawFoldedQuadrupedLegs(canvas, u, bodyColor, spotColor, ink, fill)
+        } else if (isSitting) {
             fill.color = bodyColor
-            canvas.drawRoundRect(r, u * 0.04f, u * 0.04f, fill)
-            canvas.drawRoundRect(r, u * 0.04f, u * 0.04f, ink)
+            val rearHaunch = RectF(-u * 0.42f, u * 0.10f, -u * 0.08f, u * 0.28f)
+            canvas.drawRoundRect(rearHaunch, u * 0.07f, u * 0.07f, fill)
+            canvas.drawRoundRect(rearHaunch, u * 0.07f, u * 0.07f, ink)
+            val frontLegL = RectF(u * 0.16f, u * 0.08f, u * 0.27f, u * 0.33f)
+            val frontLegR = RectF(u * 0.30f, u * 0.08f, u * 0.41f, u * 0.33f)
+            canvas.drawRoundRect(frontLegL, u * 0.04f, u * 0.04f, fill); canvas.drawRoundRect(frontLegL, u * 0.04f, u * 0.04f, ink)
+            canvas.drawRoundRect(frontLegR, u * 0.04f, u * 0.04f, fill); canvas.drawRoundRect(frontLegR, u * 0.04f, u * 0.04f, ink)
             fill.color = spotColor
-            canvas.drawRect(lx - u * 0.056f, r.bottom - u * 0.06f, lx + u * 0.056f, r.bottom, fill)
+            canvas.drawRect(frontLegL.left, frontLegL.bottom - u * 0.055f, frontLegL.right, frontLegL.bottom, fill)
+            canvas.drawRect(frontLegR.left, frontLegR.bottom - u * 0.055f, frontLegR.right, frontLegR.bottom, fill)
+        } else {
+            val legXs = floatArrayOf(-u * 0.34f, -u * 0.18f, u * 0.16f, u * 0.32f)
+            val phases = floatArrayOf(swing, -swing, -swing, swing)
+            for (i in 0..3) {
+                val lx = legXs[i] + phases[i] * 0.55f
+                val r = RectF(lx - u * 0.056f, u * 0.14f, lx + u * 0.056f, u * 0.48f)
+                fill.color = bodyColor
+                canvas.drawRoundRect(r, u * 0.04f, u * 0.04f, fill)
+                canvas.drawRoundRect(r, u * 0.04f, u * 0.04f, ink)
+                fill.color = spotColor
+                canvas.drawRect(lx - u * 0.056f, r.bottom - u * 0.06f, lx + u * 0.056f, r.bottom, fill)
+            }
         }
 
         // Plump cow body + spots
         canvas.save()
+        if (isSitting && !isSleeping) canvas.rotate(-10f, 0f, u * 0.14f)
         canvas.scale(1f, breatheScaleY, 0f, u * 0.14f)
         fill.color = bodyColor
         val body = RectF(-u * 0.46f, -u * 0.20f, u * 0.40f, u * 0.24f)
@@ -796,10 +1016,9 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawCircle(u * 0.36f, u * 0.04f, u * 0.055f, fill)
         canvas.drawCircle(u * 0.36f, u * 0.04f, u * 0.055f, ink)
 
-        // Cow head + horns + pink muzzle
+        // Cow head + horns + pink muzzle (rests lower when sleeping)
         val hx = u * 0.46f
-        val hy = -u * 0.24f
-        // Horns
+        val hy = if (isSleeping) -u * 0.04f else -u * 0.24f
         fill.color = Color.argb(alphaInt, 245, 222, 179)
         canvas.drawOval(RectF(hx - u * 0.18f, hy - u * 0.30f, hx - u * 0.08f, hy - u * 0.12f), fill)
         canvas.drawOval(RectF(hx - u * 0.18f, hy - u * 0.30f, hx - u * 0.08f, hy - u * 0.12f), ink)
@@ -816,18 +1035,139 @@ object CartoonAnimalsVehiclesRenderer {
         canvas.drawRoundRect(muzzle, u * 0.10f, u * 0.10f, fill)
         canvas.drawRoundRect(muzzle, u * 0.10f, u * 0.10f, ink)
 
-        drawAnimalEye(canvas, hx - u * 0.05f, hy - u * 0.06f, u * 0.052f, ink, fill, expression, globalTimeMs, alphaInt)
-        drawAnimalEye(canvas, hx + u * 0.11f, hy - u * 0.06f, u * 0.052f, ink, fill, expression, globalTimeMs, alphaInt)
+        drawAnimalEye(canvas, hx - u * 0.05f, hy - u * 0.06f, u * 0.052f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
+        drawAnimalEye(canvas, hx + u * 0.11f, hy - u * 0.06f, u * 0.052f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
 
         fill.color = spotColor
         canvas.drawCircle(hx - u * 0.02f, hy + u * 0.10f, u * 0.020f, fill)
         canvas.drawCircle(hx + u * 0.14f, hy + u * 0.10f, u * 0.020f, fill)
 
-        if (lipSync.openness > 0.08f) {
+        if (!isSleeping && lipSync.openness > 0.08f) {
             fill.color = Color.argb(alphaInt, 185, 28, 28)
             val mH = u * (0.03f + lipSync.openness * 0.065f)
             canvas.drawOval(RectF(hx - u * 0.04f, hy + u * 0.15f, hx + u * 0.16f, hy + u * 0.15f + mH), fill)
             canvas.drawOval(RectF(hx - u * 0.04f, hy + u * 0.15f, hx + u * 0.16f, hy + u * 0.15f + mH), ink)
+        }
+        canvas.restore()
+    }
+
+    private fun drawBull(
+        canvas: Canvas,
+        u: Float,
+        bodyColor: Int,
+        hornShade: Int,
+        collarGold: Int,
+        ink: Paint,
+        fill: Paint,
+        walkCycle: Float,
+        breatheScaleY: Float,
+        isSitting: Boolean,
+        lipSync: LipSyncFrameState,
+        expression: CartoonExpression,
+        globalTimeMs: Long,
+        alphaInt: Int,
+        isSleeping: Boolean = false,
+    ) {
+        val swing = walkCycle * u * 0.15f
+        val sway = if (isSleeping) 0f else sin(globalTimeMs / 210.0).toFloat() * u * 0.06f
+
+        // Tail with tuft
+        canvas.drawLine(-u * 0.45f, 0f, -u * 0.58f + sway, u * 0.24f, ink)
+        fill.color = hornShade
+        canvas.drawOval(RectF(-u * 0.63f + sway, u * 0.20f, -u * 0.52f + sway, u * 0.34f), fill)
+
+        // Sturdy 4 legs (folded flat when sleeping; tucked haunch + front legs when sitting)
+        val hoofDark = Color.argb(alphaInt, 40, 40, 48)
+        if (isSleeping) {
+            drawFoldedQuadrupedLegs(canvas, u, bodyColor, hoofDark, ink, fill)
+        } else if (isSitting) {
+            fill.color = bodyColor
+            val rearHaunch = RectF(-u * 0.42f, u * 0.10f, -u * 0.08f, u * 0.28f)
+            canvas.drawRoundRect(rearHaunch, u * 0.07f, u * 0.07f, fill)
+            canvas.drawRoundRect(rearHaunch, u * 0.07f, u * 0.07f, ink)
+            val frontLegL = RectF(u * 0.16f, u * 0.08f, u * 0.28f, u * 0.34f)
+            val frontLegR = RectF(u * 0.31f, u * 0.08f, u * 0.43f, u * 0.34f)
+            canvas.drawRoundRect(frontLegL, u * 0.04f, u * 0.04f, fill); canvas.drawRoundRect(frontLegL, u * 0.04f, u * 0.04f, ink)
+            canvas.drawRoundRect(frontLegR, u * 0.04f, u * 0.04f, fill); canvas.drawRoundRect(frontLegR, u * 0.04f, u * 0.04f, ink)
+            fill.color = hoofDark
+            canvas.drawRect(frontLegL.left, frontLegL.bottom - u * 0.055f, frontLegL.right, frontLegL.bottom, fill)
+            canvas.drawRect(frontLegR.left, frontLegR.bottom - u * 0.055f, frontLegR.right, frontLegR.bottom, fill)
+        } else {
+            val legXs = floatArrayOf(-u * 0.34f, -u * 0.18f, u * 0.16f, u * 0.32f)
+            val phases = floatArrayOf(swing, -swing, -swing, swing)
+            for (i in 0..3) {
+                val lx = legXs[i] + phases[i] * 0.55f
+                val r = RectF(lx - u * 0.060f, u * 0.14f, lx + u * 0.060f, u * 0.48f)
+                fill.color = bodyColor
+                canvas.drawRoundRect(r, u * 0.04f, u * 0.04f, fill)
+                canvas.drawRoundRect(r, u * 0.04f, u * 0.04f, ink)
+                fill.color = hoofDark
+                canvas.drawRect(lx - u * 0.060f, r.bottom - u * 0.06f, lx + u * 0.060f, r.bottom, fill)
+            }
+        }
+
+        // Muscular shoulder hump + chest
+        canvas.save()
+        if (isSitting && !isSleeping) canvas.rotate(-10f, 0f, u * 0.14f)
+        canvas.scale(1f, breatheScaleY, 0f, u * 0.14f)
+        fill.color = bodyColor
+        val hump = Path().apply {
+            moveTo(u * 0.02f, -u * 0.18f)
+            quadTo(u * 0.24f, -u * 0.38f, u * 0.42f, -u * 0.18f)
+            close()
+        }
+        canvas.drawPath(hump, fill)
+        canvas.drawPath(hump, ink)
+
+        val body = RectF(-u * 0.46f, -u * 0.22f, u * 0.42f, u * 0.24f)
+        canvas.drawRoundRect(body, u * 0.20f, u * 0.20f, fill)
+        canvas.drawRoundRect(body, u * 0.20f, u * 0.20f, ink)
+
+        // Traditional decorated collar & ghungroo bell
+        fill.color = Color.argb(alphaInt, 220, 38, 38)
+        canvas.drawRoundRect(RectF(u * 0.24f, -u * 0.20f, u * 0.38f, u * 0.18f), u * 0.05f, u * 0.05f, fill)
+        fill.color = collarGold
+        canvas.drawCircle(u * 0.36f, u * 0.14f, u * 0.058f, fill)
+        canvas.drawCircle(u * 0.36f, u * 0.14f, u * 0.058f, ink)
+
+        // Bull head + sweeping curved horns + brass nose ring (head rests low when sleeping)
+        val hx = u * 0.48f
+        val hy = if (isSleeping) -u * 0.02f else -u * 0.22f
+        val hornL = Path().apply {
+            moveTo(hx - u * 0.12f, hy - u * 0.14f)
+            quadTo(hx - u * 0.28f, hy - u * 0.38f, hx - u * 0.06f, hy - u * 0.42f)
+            quadTo(hx - u * 0.16f, hy - u * 0.28f, hx - u * 0.04f, hy - u * 0.16f)
+            close()
+        }
+        val hornR = Path().apply {
+            moveTo(hx + u * 0.12f, hy - u * 0.14f)
+            quadTo(hx + u * 0.34f, hy - u * 0.38f, hx + u * 0.16f, hy - u * 0.44f)
+            quadTo(hx + u * 0.22f, hy - u * 0.28f, hx + u * 0.06f, hy - u * 0.16f)
+            close()
+        }
+        fill.color = hornShade
+        canvas.drawPath(hornL, fill); canvas.drawPath(hornL, ink)
+        canvas.drawPath(hornR, fill); canvas.drawPath(hornR, ink)
+
+        fill.color = bodyColor
+        val headRect = RectF(hx - u * 0.18f, hy - u * 0.18f, hx + u * 0.24f, hy + u * 0.18f)
+        canvas.drawRoundRect(headRect, u * 0.12f, u * 0.12f, fill)
+        canvas.drawRoundRect(headRect, u * 0.12f, u * 0.12f, ink)
+
+        drawAnimalEye(canvas, hx - u * 0.04f, hy - u * 0.04f, u * 0.050f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
+        drawAnimalEye(canvas, hx + u * 0.13f, hy - u * 0.04f, u * 0.050f, ink, fill, expression, globalTimeMs, alphaInt, isSleeping)
+
+        // Brass nose ring
+        val ringPaint = Paint(ink).apply {
+            color = collarGold
+            strokeWidth = max(2.4f, u * 0.025f)
+        }
+        canvas.drawCircle(hx + u * 0.14f, hy + u * 0.16f, u * 0.065f, ringPaint)
+
+        if (!isSleeping && lipSync.openness > 0.08f) {
+            fill.color = Color.argb(alphaInt, 185, 28, 28)
+            val mH = u * (0.03f + lipSync.openness * 0.06f)
+            canvas.drawOval(RectF(hx - u * 0.02f, hy + u * 0.13f, hx + u * 0.16f, hy + u * 0.13f + mH), fill)
         }
         canvas.restore()
     }
@@ -1147,6 +1487,182 @@ object CartoonAnimalsVehiclesRenderer {
         drawSpinningWheel(canvas, u * 0.46f, u * 0.34f, u * 0.16f, spinDeg, ink, fill, alphaInt)
     }
 
+    private fun drawAuto(
+        canvas: Canvas,
+        u: Float,
+        bodyGreen: Int,
+        canopyYellow: Int,
+        trimDark: Int,
+        ink: Paint,
+        fill: Paint,
+        isMoving: Boolean,
+        isRunning: Boolean,
+        globalTimeMs: Long,
+        alphaInt: Int,
+    ) {
+        val spinSpeed = if (isRunning) 0.78f else if (isMoving) 0.40f else 0f
+        val spinDeg = (globalTimeMs * spinSpeed) % 360f
+        val bounceY = if (isMoving) sin(globalTimeMs / 65.0).toFloat() * u * 0.020f else 0f
+
+        if (isMoving) {
+            drawExhaustPuffs(canvas, -u * 0.62f, u * 0.30f + bounceY, u, globalTimeMs, alphaInt)
+        }
+
+        canvas.save()
+        canvas.translate(0f, bounceY)
+
+        // Green lower auto body + curved front mudguard
+        fill.color = bodyGreen
+        val lower = RectF(-u * 0.58f, -u * 0.02f, u * 0.56f, u * 0.32f)
+        canvas.drawRoundRect(lower, u * 0.12f, u * 0.12f, fill)
+        canvas.drawRoundRect(lower, u * 0.12f, u * 0.12f, ink)
+
+        // Front nose cowling
+        val nose = Path().apply {
+            moveTo(u * 0.34f, -u * 0.16f)
+            quadTo(u * 0.64f, -u * 0.04f, u * 0.62f, u * 0.30f)
+            lineTo(u * 0.34f, u * 0.30f)
+            close()
+        }
+        fill.color = bodyGreen
+        canvas.drawPath(nose, fill)
+        canvas.drawPath(nose, ink)
+
+        // Yellow classic Indian Auto-rickshaw canopy hood
+        val hood = Path().apply {
+            moveTo(-u * 0.56f, -u * 0.02f)
+            lineTo(-u * 0.46f, -u * 0.40f)
+            quadTo(u * 0.08f, -u * 0.48f, u * 0.42f, -u * 0.34f)
+            lineTo(u * 0.54f, -u * 0.02f)
+            close()
+        }
+        fill.color = canopyYellow
+        canvas.drawPath(hood, fill)
+        canvas.drawPath(hood, ink)
+
+        // Open passenger & driver cabin cutouts
+        fill.color = Color.argb(alphaInt, 224, 242, 254)
+        canvas.drawRoundRect(RectF(-u * 0.42f, -u * 0.30f, -u * 0.02f, -u * 0.02f), u * 0.05f, u * 0.05f, fill)
+        canvas.drawRoundRect(RectF(-u * 0.42f, -u * 0.30f, -u * 0.02f, -u * 0.02f), u * 0.05f, u * 0.05f, ink)
+        canvas.drawRoundRect(RectF(u * 0.06f, -u * 0.30f, u * 0.40f, -u * 0.02f), u * 0.05f, u * 0.05f, fill)
+        canvas.drawRoundRect(RectF(u * 0.06f, -u * 0.30f, u * 0.40f, -u * 0.02f), u * 0.05f, u * 0.05f, ink)
+
+        // Front windshield & bright headlight
+        fill.color = Color.argb(alphaInt, 254, 240, 138)
+        canvas.drawCircle(u * 0.58f, u * 0.12f, u * 0.068f, fill)
+        canvas.drawCircle(u * 0.58f, u * 0.12f, u * 0.068f, ink)
+
+        // Trim bumper bar
+        fill.color = trimDark
+        canvas.drawRoundRect(RectF(-u * 0.60f, u * 0.24f, u * 0.62f, u * 0.32f), 6f, 6f, fill)
+        canvas.restore()
+
+        // 3 wheels feel: sturdy rear wheel + front steering wheel
+        drawSpinningWheel(canvas, -u * 0.38f, u * 0.34f, u * 0.15f, spinDeg, ink, fill, alphaInt)
+        drawSpinningWheel(canvas, u * 0.42f, u * 0.35f, u * 0.14f, spinDeg, ink, fill, alphaInt)
+    }
+
+    private fun drawBullockCart(
+        canvas: Canvas,
+        u: Float,
+        woodColor: Int,
+        oxColor: Int,
+        yokeTrim: Int,
+        ink: Paint,
+        fill: Paint,
+        walkCycle: Float,
+        isMoving: Boolean,
+        isRunning: Boolean,
+        globalTimeMs: Long,
+        alphaInt: Int,
+    ) {
+        val spinSpeed = if (isRunning) 0.48f else if (isMoving) 0.24f else 0f
+        val spinDeg = (globalTimeMs * spinSpeed) % 360f
+        val bounceY = if (isMoving) sin(globalTimeMs / 120.0).toFloat() * u * 0.014f else 0f
+
+        // 1. Animated walking/pulling bull hitched in front (+X side)
+        canvas.save()
+        canvas.translate(u * 0.46f, u * 0.08f)
+        canvas.scale(0.62f, 0.62f)
+        drawBull(
+            canvas = canvas,
+            u = u,
+            bodyColor = oxColor,
+            hornShade = Color.argb(alphaInt, 120, 53, 15),
+            collarGold = yokeTrim,
+            ink = ink,
+            fill = fill,
+            walkCycle = if (isMoving) walkCycle else 0f,
+            breatheScaleY = 1f,
+            isSitting = false,
+            lipSync = LipSyncFrameState(),
+            expression = CartoonExpression.IDLE,
+            globalTimeMs = globalTimeMs,
+            alphaInt = alphaInt,
+        )
+        canvas.restore()
+
+        canvas.save()
+        canvas.translate(0f, bounceY)
+        // 2. Wooden hitch pole (जुआ / yoke beam) connecting cart to bull's neck
+        val polePaint = Paint(ink).apply {
+            color = woodColor
+            strokeWidth = max(5f, u * 0.06f)
+        }
+        canvas.drawLine(-u * 0.10f, u * 0.10f, u * 0.56f, -u * 0.04f, polePaint)
+        canvas.drawLine(-u * 0.10f, u * 0.10f, u * 0.56f, -u * 0.04f, ink)
+        fill.color = yokeTrim
+        canvas.drawRoundRect(RectF(u * 0.50f, -u * 0.14f, u * 0.62f, u * 0.04f), 6f, 6f, fill)
+        canvas.drawRoundRect(RectF(u * 0.50f, -u * 0.14f, u * 0.62f, u * 0.04f), 6f, 6f, ink)
+
+        // 3. Wooden bullock cart bed & side rails + colorful cloth canopy arch
+        fill.color = woodColor
+        val cartDeck = RectF(-u * 0.70f, -u * 0.02f, u * 0.02f, u * 0.18f)
+        canvas.drawRoundRect(cartDeck, u * 0.05f, u * 0.05f, fill)
+        canvas.drawRoundRect(cartDeck, u * 0.05f, u * 0.05f, ink)
+
+        // Slatted wooden side railing
+        val rail = RectF(-u * 0.68f, -u * 0.18f, u * 0.00f, -u * 0.01f)
+        canvas.drawRoundRect(rail, u * 0.04f, u * 0.04f, fill)
+        canvas.drawRoundRect(rail, u * 0.04f, u * 0.04f, ink)
+        for (s in 0..3) {
+            val sx = -u * 0.60f + s * u * 0.16f
+            canvas.drawLine(sx, -u * 0.18f, sx, u * 0.02f, ink)
+        }
+
+        // Decorative back awning hood on cart
+        fill.color = Color.argb((alphaInt * 0.90f).roundToInt(), 217, 119, 6)
+        canvas.drawArc(RectF(-u * 0.72f, -u * 0.42f, -u * 0.22f, -u * 0.06f), 180f, 180f, true, fill)
+        canvas.drawArc(RectF(-u * 0.72f, -u * 0.42f, -u * 0.22f, -u * 0.06f), 180f, 180f, true, ink)
+        canvas.restore()
+
+        // 4. Large wooden spoked cart wheel
+        canvas.save()
+        canvas.translate(-u * 0.34f, u * 0.22f)
+        canvas.rotate(spinDeg)
+        val wr = u * 0.26f
+        val wheelRim = Paint(ink).apply {
+            color = woodColor
+            strokeWidth = max(6f, u * 0.075f)
+        }
+        canvas.drawCircle(0f, 0f, wr, wheelRim)
+        canvas.drawCircle(0f, 0f, wr, ink)
+        val spokeP = Paint(ink).apply {
+            color = woodColor
+            strokeWidth = max(3f, u * 0.036f)
+        }
+        for (k in 0..5) {
+            val a = k * 30.0 * PI / 180.0
+            val dx = (cos(a) * wr * 0.92f).toFloat()
+            val dy = (sin(a) * wr * 0.92f).toFloat()
+            canvas.drawLine(-dx, -dy, dx, dy, spokeP)
+        }
+        fill.color = yokeTrim
+        canvas.drawCircle(0f, 0f, wr * 0.22f, fill)
+        canvas.drawCircle(0f, 0f, wr * 0.22f, ink)
+        canvas.restore()
+    }
+
     // -------------------------------------------------------------------------
     // 4. ROLE-SPECIFIC PERSON FLOURISHES (POLICE, DOCTOR, WOMAN, VILLAGER)
     // -------------------------------------------------------------------------
@@ -1210,6 +1726,23 @@ object CartoonAnimalsVehiclesRenderer {
                 canvas.drawPath(skirt, fill)
                 canvas.drawPath(skirt, ink)
             }
+            CartoonPersonRole.SHOPKEEPER -> {
+                // Cream shopkeeper apron + front pocket + pen
+                fill.color = Color.argb(alphaInt, 255, 251, 235)
+                val apron = RectF(-torsoHalfW * 0.72f, torsoTop + unit * 0.06f, torsoHalfW * 0.72f, torsoBottom + unit * 0.06f)
+                canvas.drawRoundRect(apron, unit * 0.05f, unit * 0.05f, fill)
+                canvas.drawRoundRect(apron, unit * 0.05f, unit * 0.05f, ink)
+                fill.color = Color.argb(alphaInt, 245, 158, 11)
+                canvas.drawRect(-torsoHalfW * 0.40f, torsoBottom - unit * 0.12f, torsoHalfW * 0.40f, torsoBottom, fill)
+            }
+            CartoonPersonRole.DRIVER -> {
+                // High-vis yellow/orange vest stripe & steering wheel lapel badge
+                fill.color = Color.argb(alphaInt, 250, 204, 21)
+                canvas.drawRect(-torsoHalfW * 0.78f, torsoTop + unit * 0.02f, -torsoHalfW * 0.46f, torsoBottom, fill)
+                canvas.drawRect(torsoHalfW * 0.46f, torsoTop + unit * 0.02f, torsoHalfW * 0.78f, torsoBottom, fill)
+                fill.color = Color.argb(alphaInt, 30, 41, 59)
+                canvas.drawCircle(torsoHalfW * 0.34f, torsoTop + unit * 0.14f, unit * 0.045f, fill)
+            }
             else -> Unit
         }
     }
@@ -1255,6 +1788,18 @@ object CartoonAnimalsVehiclesRenderer {
                 canvas.drawRoundRect(pagdi, headRadius * 0.45f, headRadius * 0.45f, ink)
                 fill.color = Color.argb(alphaInt, 220, 38, 38)
                 canvas.drawArc(pagdi, 195f, 150f, false, ink)
+            }
+            CartoonPersonRole.DRIVER -> {
+                // Classic blue/navy driver peaked cap
+                fill.color = Color.argb(alphaInt, 30, 64, 175)
+                val crown = RectF(-headRadius * 0.96f, headCy - headRadius * 1.14f, headRadius * 0.96f, headCy - headRadius * 0.50f)
+                canvas.drawRoundRect(crown, headRadius * 0.30f, headRadius * 0.30f, fill)
+                canvas.drawRoundRect(crown, headRadius * 0.30f, headRadius * 0.30f, ink)
+                fill.color = Color.argb(alphaInt, 15, 23, 42)
+                canvas.drawRoundRect(
+                    RectF(-headRadius * 0.85f, headCy - headRadius * 0.60f, headRadius * 1.28f, headCy - headRadius * 0.44f),
+                    headRadius * 0.10f, headRadius * 0.10f, fill,
+                )
             }
             else -> Unit
         }

@@ -178,10 +178,14 @@ object CartoonRenderer {
         val waveCycle: Float = 0f,
         val breatheScaleY: Float = 1f,
         val forceTalk: Boolean = false,
+        val isSeated: Boolean = false,
+        val isSleeping: Boolean = false,
+        val isLaughing: Boolean = false,
+        val isCrying: Boolean = false,
     )
 
     // -------------------------------------------------------------------------
-    // Scene Backgrounds (10 Built-In Illustrated Scenes + High-Res PNG Export)
+    // Scene Backgrounds (Built-In Illustrated Scenes + High-Res PNG Export)
     // -------------------------------------------------------------------------
 
     fun drawSceneBackground(
@@ -194,6 +198,7 @@ object CartoonRenderer {
         if (width <= 1f || height <= 1f) return
         when (style) {
             CartoonBackgroundStyle.OFFICE_DESK -> CartoonStoryOverlayRenderer.drawOfficeDeskScene(canvas, width, height, timeMs)
+            CartoonBackgroundStyle.DUKAAN_SHOP -> CartoonAnimalsVehiclesRenderer.drawDukaanShopScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.VILLAGE_HILLS -> drawVillageHillsScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.COZY_ROOM -> drawCozyRoomScene(canvas, width, height, timeMs)
             CartoonBackgroundStyle.CITY_STREET -> drawCityStreetScene(canvas, width, height, timeMs)
@@ -1068,7 +1073,17 @@ object CartoonRenderer {
         if (drawBackground) {
             drawSceneBackground(canvas, width, height, backgroundStyle, globalTimeMs)
         }
+        val layerIds = layers.mapTo(HashSet()) { it.layerId }
+        val ridersByVehicle = layers
+            .filter { !it.attachedVehicleId.isNullOrBlank() && it.seatRole != CartoonSeatRole.NONE && it.attachedVehicleId in layerIds }
+            .groupBy { it.attachedVehicleId!! }
+
         layers.sortedBy { it.zOrder }.forEach { layer ->
+            val isAttachedRider = !layer.attachedVehicleId.isNullOrBlank() &&
+                layer.seatRole != CartoonSeatRole.NONE &&
+                layer.attachedVehicleId in layerIds
+            if (isAttachedRider) return@forEach
+
             drawCartoonLayer(
                 canvas = canvas,
                 width = width,
@@ -1079,7 +1094,23 @@ object CartoonRenderer {
                 isSelected = layer.layerId == selectedLayerId,
                 showKeyframePath = showKeyframePath && layer.layerId == selectedLayerId,
                 context = context,
+                allLayers = layers,
             )
+
+            ridersByVehicle[layer.layerId]?.sortedBy { it.seatRole.ordinal }?.forEach { rider ->
+                drawCartoonLayer(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    spec = rider,
+                    globalTimeMs = globalTimeMs,
+                    audioItems = audioItems,
+                    isSelected = rider.layerId == selectedLayerId,
+                    showKeyframePath = false,
+                    context = context,
+                    allLayers = layers,
+                )
+            }
         }
     }
 
@@ -1097,9 +1128,14 @@ object CartoonRenderer {
         isSelected: Boolean = false,
         showKeyframePath: Boolean = false,
         context: Context? = null,
+        allLayers: List<CartoonLayerSpec> = emptyList(),
     ) {
         if (width <= 1f || height <= 1f) return
-        val evaluated = CartoonAnimationEngine.evaluateLayerAt(spec, globalTimeMs)
+        val evaluated = if (allLayers.isNotEmpty() && !spec.attachedVehicleId.isNullOrBlank() && spec.seatRole != CartoonSeatRole.NONE) {
+            CartoonAnimationEngine.evaluateLayerWithHierarchy(spec, allLayers, globalTimeMs, width, height)
+        } else {
+            CartoonAnimationEngine.evaluateLayerAt(spec, globalTimeMs)
+        }
         if (!evaluated.isActiveAtTime) return
 
         val localMs = (globalTimeMs - spec.startMs).coerceAtLeast(0L)
@@ -1117,7 +1153,8 @@ object CartoonRenderer {
         canvas.translate(cx, cy)
         if (abs(evaluated.rotationDeg) > 0.05f) canvas.rotate(evaluated.rotationDeg)
         val flipAllowed = spec.layerType != CartoonLayerType.SPEECH_BUBBLE && spec.layerType != CartoonLayerType.TEXT
-        val sx = if (spec.flipHorizontal && flipAllowed) -1f else 1f
+        val effectiveFlipH = evaluated.forceFlipOverride ?: (spec.flipHorizontal xor evaluated.autoFlipHorizontal)
+        val sx = if (effectiveFlipH && flipAllowed) -1f else 1f
         val sy = if (spec.flipVertical && flipAllowed) -1f else 1f
         if (sx != 1f || sy != 1f) {
             canvas.scale(sx, sy)
@@ -1129,6 +1166,10 @@ object CartoonRenderer {
             waveCycle = evaluated.waveCycle,
             breatheScaleY = evaluated.breatheScaleY,
             forceTalk = evaluated.forceTalk,
+            isSeated = evaluated.isSeated,
+            isSleeping = evaluated.isSleeping,
+            isLaughing = evaluated.isLaughing,
+            isCrying = evaluated.isCrying,
         )
 
         when (spec.layerType) {
@@ -1141,17 +1182,27 @@ object CartoonRenderer {
                 canvas.restore()
             }
             CartoonLayerType.CHARACTER -> {
-                val activeExpr = spec.expressionAt(localMs)
-                val isTalking = spec.talkingEnabled || activeExpr == CartoonExpression.TALKING || evaluated.forceTalk
-                val lipSyncState = AudioLipSyncEvaluator.evaluateLipSyncState(
-                    globalTimeMs = globalTimeMs,
-                    audioItems = audioItems,
-                    lipSyncEnabled = spec.audioLipSyncEnabled,
-                    talkingEnabled = isTalking,
-                    mouthFlapEnabled = spec.mouthFlapEnabled,
-                    mouthShapeOverride = spec.mouthShapeOverride,
-                    assignedAudioTrackId = spec.assignedAudioTrackId,
-                )
+                val baseExpr = spec.expressionAt(localMs)
+                val activeExpr = when {
+                    evaluated.isLaughing -> CartoonExpression.LAUGHING
+                    evaluated.isCrying -> CartoonExpression.SAD
+                    else -> baseExpr
+                }
+                val isTalking = !evaluated.isSleeping &&
+                    (spec.talkingEnabled || activeExpr == CartoonExpression.TALKING || evaluated.forceTalk)
+                val lipSyncState = if (evaluated.isSleeping) {
+                    LipSyncFrameState()
+                } else {
+                    AudioLipSyncEvaluator.evaluateLipSyncState(
+                        globalTimeMs = globalTimeMs,
+                        audioItems = audioItems,
+                        lipSyncEnabled = spec.audioLipSyncEnabled,
+                        talkingEnabled = isTalking,
+                        mouthFlapEnabled = spec.mouthFlapEnabled,
+                        mouthShapeOverride = spec.mouthShapeOverride,
+                        assignedAudioTrackId = spec.assignedAudioTrackId,
+                    )
+                }
                 if (spec.actorKind != CartoonActorKind.PERSON) {
                     CartoonAnimalsVehiclesRenderer.drawAnimalOrVehicle(
                         canvas = canvas,
@@ -1297,9 +1348,20 @@ object CartoonRenderer {
             return Color.argb(alphaInt, Color.red(c), Color.green(c), Color.blue(c))
         }
 
-        // Ground shadow oval
+        // Ground shadow oval (wider when sleeping)
         fill.color = Color.argb((alphaInt * 0.25f).roundToInt(), 0, 0, 0)
-        canvas.drawOval(RectF(-unit * 0.34f, unit * 0.64f, unit * 0.34f, unit * 0.76f), fill)
+        if (anim.isSleeping) {
+            canvas.drawOval(RectF(-unit * 0.72f, unit * 0.48f, unit * 0.72f, unit * 0.64f), fill)
+        } else {
+            canvas.drawOval(RectF(-unit * 0.34f, unit * 0.64f, unit * 0.34f, unit * 0.76f), fill)
+        }
+
+        // Sleep mode rotates body into a horizontal resting pose and renders floating Zzz
+        if (anim.isSleeping) {
+            canvas.save()
+            canvas.translate(unit * 0.08f, unit * 0.32f)
+            canvas.rotate(-84f)
+        }
 
         // Optional backpack behind character
         if (CartoonPropType.BAG in spec.attachedProps) {
@@ -1323,7 +1385,7 @@ object CartoonRenderer {
         }
 
         // 1. Legs & Shoes (supports Sitting pose + Walk/Run stride)
-        val isSitting = spec.animationType == CartoonAnimationType.SIT
+        val isSitting = anim.isSeated || spec.animationType == CartoonAnimationType.SIT
         if (isStick) {
             if (isSitting) {
                 canvas.drawLine(-unit * 0.02f, hipY, unit * 0.16f, hipY + unit * 0.12f, ink)
@@ -1569,6 +1631,8 @@ object CartoonRenderer {
             ink = ink,
             alphaInt = alphaInt,
             globalTimeMs = globalTimeMs,
+            isSleeping = anim.isSleeping,
+            isCrying = anim.isCrying,
         )
 
         // 6. Head & Hand Accessories (Glasses, Hat, Megaphone, Mic)
@@ -1597,6 +1661,27 @@ object CartoonRenderer {
             canvas.rotate(-22f)
             drawStandaloneProp(canvas, unit * 0.28f, CartoonPropType.MIC, CartoonPropType.MIC.defaultAccentArgb.toInt(), globalTimeMs)
             canvas.restore()
+        }
+
+        if (anim.isSleeping) {
+            canvas.restore()
+            val phase = (globalTimeMs % 1800L) / 1800f
+            val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(alphaInt, 125, 211, 252)
+                isFakeBoldText = true
+                textAlign = Paint.Align.CENTER
+            }
+            for (i in 0..2) {
+                val p = (phase + i * 0.33f) % 1f
+                zPaint.alpha = ((1f - p) * alphaInt).roundToInt().coerceIn(20, 255)
+                zPaint.textSize = max(12f, unit * (0.14f + p * 0.12f))
+                canvas.drawText(
+                    "Z",
+                    -unit * 0.18f + p * unit * 0.24f,
+                    unit * 0.02f - p * unit * 0.36f,
+                    zPaint,
+                )
+            }
         }
     }
 
@@ -1702,6 +1787,8 @@ object CartoonRenderer {
         ink: Paint,
         alphaInt: Int,
         globalTimeMs: Long,
+        isSleeping: Boolean = false,
+        isCrying: Boolean = false,
     ) {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val eyeOffsetX = r * 0.36f
@@ -1717,10 +1804,10 @@ object CartoonRenderer {
         val isBlinking = blinkCycle in 3260L..3380L && expression != CartoonExpression.SURPRISED
 
         // Rosy cheeks for Happy / Laughing / Chibi / Soft Cute face style
-        if (expression == CartoonExpression.HAPPY ||
+        if (!isSleeping && (expression == CartoonExpression.HAPPY ||
             expression == CartoonExpression.LAUGHING ||
             isChibi ||
-            faceStyle == CartoonFaceStyle.SOFT_CUTE
+            faceStyle == CartoonFaceStyle.SOFT_CUTE)
         ) {
             fill.color = Color.argb((alphaInt * 0.38f).roundToInt(), 255, 110, 128)
             canvas.drawOval(RectF(-r * 0.68f, eyeY + eyeR * 0.9f, -r * 0.34f, eyeY + eyeR * 1.9f), fill)
@@ -1739,7 +1826,11 @@ object CartoonRenderer {
         }
 
         // Eyes
-        if (expression == CartoonExpression.LAUGHING || isBlinking) {
+        if (isSleeping) {
+            val sleepArc = Paint(ink).apply { strokeWidth = max(2.4f, r * 0.08f) }
+            canvas.drawArc(RectF(-eyeOffsetX - eyeR, eyeY - eyeR * 0.2f, -eyeOffsetX + eyeR, eyeY + eyeR * 0.9f), 15f, 150f, false, sleepArc)
+            canvas.drawArc(RectF(eyeOffsetX - eyeR, eyeY - eyeR * 0.2f, eyeOffsetX + eyeR, eyeY + eyeR * 0.9f), 15f, 150f, false, sleepArc)
+        } else if (expression == CartoonExpression.LAUGHING || isBlinking) {
             val arcPaint = Paint(ink).apply { strokeWidth = max(2.4f, r * 0.08f) }
             canvas.drawArc(RectF(-eyeOffsetX - eyeR, eyeY - eyeR * 0.5f, -eyeOffsetX + eyeR, eyeY + eyeR), 195f, 150f, false, arcPaint)
             canvas.drawArc(RectF(eyeOffsetX - eyeR, eyeY - eyeR * 0.5f, eyeOffsetX + eyeR, eyeY + eyeR), 195f, 150f, false, arcPaint)
@@ -1778,8 +1869,19 @@ object CartoonRenderer {
             CartoonExpression.SAD -> {
                 canvas.drawLine(-eyeOffsetX - eyeR, browY + r * 0.08f, -eyeOffsetX + eyeR, browY - r * 0.06f, browPaint)
                 canvas.drawLine(eyeOffsetX - eyeR, browY - r * 0.06f, eyeOffsetX + eyeR, browY + r * 0.08f, browPaint)
+                val tearFlow = ((globalTimeMs % 900L) / 900f)
                 fill.color = Color.argb(alphaInt, 56, 189, 248)
-                canvas.drawCircle(eyeOffsetX + eyeR * 0.6f, eyeY + eyeR * 1.4f, r * 0.07f, fill)
+                if (isCrying) {
+                    // Animated dual tear streams for CRY_SAD action
+                    for (tIdx in 0..1) {
+                        val dropP = (tearFlow + tIdx * 0.5f) % 1f
+                        val dy = eyeY + eyeR * 0.9f + dropP * r * 0.52f
+                        canvas.drawOval(RectF(-eyeOffsetX - eyeR * 0.72f, dy - r * 0.07f, -eyeOffsetX - eyeR * 0.28f, dy + r * 0.10f), fill)
+                        canvas.drawOval(RectF(eyeOffsetX + eyeR * 0.28f, dy - r * 0.07f, eyeOffsetX + eyeR * 0.72f, dy + r * 0.10f), fill)
+                    }
+                } else {
+                    canvas.drawCircle(eyeOffsetX + eyeR * 0.6f, eyeY + eyeR * 1.4f, r * 0.07f, fill)
+                }
             }
             CartoonExpression.SURPRISED -> {
                 canvas.drawArc(RectF(-eyeOffsetX - eyeR, browY - r * 0.16f, -eyeOffsetX + eyeR, browY + r * 0.06f), 195f, 150f, false, browPaint)

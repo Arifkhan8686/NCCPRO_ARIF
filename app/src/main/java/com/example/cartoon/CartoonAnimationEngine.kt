@@ -22,6 +22,21 @@ data class EvaluatedLayerTransform(
     val waveCycle: Float = 0f,
     val breatheScaleY: Float = 1f,
     val forceTalk: Boolean = false,
+    val autoFlipHorizontal: Boolean = false,
+    val isSeated: Boolean = false,
+    val isSleeping: Boolean = false,
+    val isLaughing: Boolean = false,
+    val isCrying: Boolean = false,
+    val forceFlipOverride: Boolean? = null,
+)
+
+/**
+ * Seat coordinate offset inside a parent vehicle's local coordinate system (in vehicle unit multiples).
+ */
+data class VehicleSeatOffset(
+    val dxUnit: Float,
+    val dyUnit: Float,
+    val riderScaleRatio: Float,
 )
 
 /**
@@ -37,15 +52,125 @@ data class PresetKinematics(
     val waveCycle: Float = 0f,
     val breatheScaleY: Float = 1f,
     val forceTalk: Boolean = false,
+    val autoFlipHorizontal: Boolean = false,
+    val isSeated: Boolean = false,
+    val isSleeping: Boolean = false,
+    val isLaughing: Boolean = false,
+    val isCrying: Boolean = false,
 )
 
 /**
  * Phase 7: Professional Cartoon Animation & Keyframe Interpolation Engine.
- * Evaluates independent per-layer presets (Idle, Walk, Slide, Bounce, Jump, Wave, Shake,
- * Talk Flap, Pop-In/Out), start/end/duration windows, Position/Scale/Rotation/Opacity keyframes,
- * and smooth eased transitions synchronized with project playback time.
+ * Evaluates independent per-layer presets (Idle, Walk, Run, Pace/Roam, Sit, Sleep, Talk, Laugh, Cry,
+ * Slide, Bounce, Jump, Wave, Shake, Pop-In/Out), vehicle driver/passenger hierarchy transforms,
+ * start/end/duration windows, Position/Scale/Rotation/Opacity keyframes, and smooth eased transitions.
  */
 object CartoonAnimationEngine {
+
+    /**
+     * Evaluates the complete transform for [spec] at [globalTimeMs], resolving any attached vehicle
+     * driver/passenger seating hierarchy from [allLayers].
+     */
+    fun evaluateLayerWithHierarchy(
+        spec: CartoonLayerSpec,
+        allLayers: List<CartoonLayerSpec>,
+        globalTimeMs: Long,
+        canvasWidth: Float = 1080f,
+        canvasHeight: Float = 1920f,
+    ): EvaluatedLayerTransform {
+        val ownTransform = evaluateLayerAt(spec, globalTimeMs)
+        val vehicleId = spec.attachedVehicleId
+        if (vehicleId.isNullOrBlank() || spec.seatRole == CartoonSeatRole.NONE) {
+            return ownTransform
+        }
+        val vehicle = allLayers.firstOrNull { it.layerId == vehicleId } ?: return ownTransform
+        if (!spec.isVisible || globalTimeMs < spec.startMs || globalTimeMs > spec.endMs) {
+            return ownTransform.copy(isActiveAtTime = false, opacity = 0f)
+        }
+        val vehicleTransform = evaluateLayerAt(vehicle, globalTimeMs)
+        if (!vehicleTransform.isActiveAtTime) {
+            return ownTransform.copy(isActiveAtTime = false, opacity = 0f)
+        }
+
+        val seat = vehicleSeatOffset(vehicle.actorKind, spec.seatRole)
+        val safeW = canvasWidth.coerceAtLeast(1f)
+        val safeH = canvasHeight.coerceAtLeast(1f)
+        val vehicleUnit = minOf(safeW, safeH) * 0.34f * vehicleTransform.scale
+        val vehicleFlipped = vehicle.flipHorizontal xor vehicleTransform.autoFlipHorizontal
+
+        val localX = seat.dxUnit * vehicleUnit * if (vehicleFlipped) -1f else 1f
+        val localY = seat.dyUnit * vehicleUnit * if (vehicle.flipVertical) -1f else 1f
+        val rad = Math.toRadians(vehicleTransform.rotationDeg.toDouble())
+        val cosR = cos(rad).toFloat()
+        val sinR = sin(rad).toFloat()
+        val rotDx = localX * cosR - localY * sinR
+        val rotDy = localX * sinR + localY * cosR
+
+        val worldX = (vehicleTransform.posX + rotDx / safeW).coerceIn(-0.15f, 1.15f)
+        val worldY = (vehicleTransform.posY + rotDy / safeH).coerceIn(-0.15f, 1.15f)
+        val riderScale = (vehicleTransform.scale * seat.riderScaleRatio).coerceIn(0.20f, 3.0f)
+
+        return ownTransform.copy(
+            isActiveAtTime = true,
+            posX = worldX,
+            posY = worldY,
+            scale = riderScale,
+            rotationDeg = vehicleTransform.rotationDeg,
+            opacity = minOf(ownTransform.opacity, vehicleTransform.opacity),
+            walkCycle = 0f,
+            isSeated = !ownTransform.isSleeping,
+            autoFlipHorizontal = false,
+            forceFlipOverride = vehicleFlipped,
+        )
+    }
+
+    /**
+     * Returns the exact seat anchor inside [vehicleKind] for [seatRole] in vehicle `unit` multiples.
+     */
+    fun vehicleSeatOffset(
+        vehicleKind: CartoonActorKind,
+        seatRole: CartoonSeatRole,
+    ): VehicleSeatOffset {
+        return when (vehicleKind) {
+            CartoonActorKind.CAR -> when (seatRole) {
+                CartoonSeatRole.DRIVER -> VehicleSeatOffset(dxUnit = 0.14f, dyUnit = -0.06f, riderScaleRatio = 0.46f)
+                CartoonSeatRole.PASSENGER_1 -> VehicleSeatOffset(dxUnit = -0.18f, dyUnit = -0.06f, riderScaleRatio = 0.46f)
+                CartoonSeatRole.PASSENGER_2 -> VehicleSeatOffset(dxUnit = -0.02f, dyUnit = -0.07f, riderScaleRatio = 0.44f)
+                CartoonSeatRole.NONE -> VehicleSeatOffset(0f, 0f, 1f)
+            }
+            CartoonActorKind.BIKE -> when (seatRole) {
+                CartoonSeatRole.DRIVER -> VehicleSeatOffset(dxUnit = 0.04f, dyUnit = -0.22f, riderScaleRatio = 0.68f)
+                CartoonSeatRole.PASSENGER_1 -> VehicleSeatOffset(dxUnit = -0.24f, dyUnit = -0.20f, riderScaleRatio = 0.66f)
+                CartoonSeatRole.PASSENGER_2 -> VehicleSeatOffset(dxUnit = -0.34f, dyUnit = -0.22f, riderScaleRatio = 0.64f)
+                CartoonSeatRole.NONE -> VehicleSeatOffset(0f, 0f, 1f)
+            }
+            CartoonActorKind.AUTO -> when (seatRole) {
+                CartoonSeatRole.DRIVER -> VehicleSeatOffset(dxUnit = 0.22f, dyUnit = -0.04f, riderScaleRatio = 0.52f)
+                CartoonSeatRole.PASSENGER_1 -> VehicleSeatOffset(dxUnit = -0.20f, dyUnit = -0.06f, riderScaleRatio = 0.52f)
+                CartoonSeatRole.PASSENGER_2 -> VehicleSeatOffset(dxUnit = -0.03f, dyUnit = -0.06f, riderScaleRatio = 0.50f)
+                CartoonSeatRole.NONE -> VehicleSeatOffset(0f, 0f, 1f)
+            }
+            CartoonActorKind.BUS -> when (seatRole) {
+                CartoonSeatRole.DRIVER -> VehicleSeatOffset(dxUnit = 0.52f, dyUnit = -0.06f, riderScaleRatio = 0.40f)
+                CartoonSeatRole.PASSENGER_1 -> VehicleSeatOffset(dxUnit = 0.10f, dyUnit = -0.08f, riderScaleRatio = 0.40f)
+                CartoonSeatRole.PASSENGER_2 -> VehicleSeatOffset(dxUnit = -0.28f, dyUnit = -0.08f, riderScaleRatio = 0.40f)
+                CartoonSeatRole.NONE -> VehicleSeatOffset(0f, 0f, 1f)
+            }
+            CartoonActorKind.TRUCK -> when (seatRole) {
+                CartoonSeatRole.DRIVER -> VehicleSeatOffset(dxUnit = 0.36f, dyUnit = -0.06f, riderScaleRatio = 0.44f)
+                CartoonSeatRole.PASSENGER_1 -> VehicleSeatOffset(dxUnit = -0.18f, dyUnit = -0.24f, riderScaleRatio = 0.44f)
+                CartoonSeatRole.PASSENGER_2 -> VehicleSeatOffset(dxUnit = -0.44f, dyUnit = -0.24f, riderScaleRatio = 0.44f)
+                CartoonSeatRole.NONE -> VehicleSeatOffset(0f, 0f, 1f)
+            }
+            CartoonActorKind.BULLOCK_CART -> when (seatRole) {
+                CartoonSeatRole.DRIVER -> VehicleSeatOffset(dxUnit = -0.10f, dyUnit = -0.14f, riderScaleRatio = 0.58f)
+                CartoonSeatRole.PASSENGER_1 -> VehicleSeatOffset(dxUnit = -0.36f, dyUnit = -0.16f, riderScaleRatio = 0.56f)
+                CartoonSeatRole.PASSENGER_2 -> VehicleSeatOffset(dxUnit = -0.52f, dyUnit = -0.16f, riderScaleRatio = 0.54f)
+                CartoonSeatRole.NONE -> VehicleSeatOffset(0f, 0f, 1f)
+            }
+            else -> VehicleSeatOffset(0f, 0f, 1f)
+        }
+    }
 
     /**
      * Evaluates the complete transform for [spec] at [globalTimeMs].
@@ -92,6 +217,11 @@ object CartoonAnimationEngine {
             waveCycle = preset.waveCycle,
             breatheScaleY = preset.breatheScaleY,
             forceTalk = preset.forceTalk,
+            autoFlipHorizontal = preset.autoFlipHorizontal,
+            isSeated = preset.isSeated,
+            isSleeping = preset.isSleeping,
+            isLaughing = preset.isLaughing,
+            isCrying = preset.isCrying,
         )
     }
 
@@ -190,7 +320,7 @@ object CartoonAnimationEngine {
             CartoonAnimationType.WALK_SLIDE -> {
                 val walkPhase = (tSec * 6.5).toFloat()
                 val bob = -abs(sin(walkPhase.toDouble())).toFloat() * 0.025f
-                val slide = sin(progress * PI).toFloat() * 0.08f - 0.04f
+                val slide = sin(progress * PI).toFloat() * 0.14f - 0.07f
                 PresetKinematics(
                     offsetXFraction = slide,
                     offsetYFraction = bob,
@@ -201,7 +331,7 @@ object CartoonAnimationEngine {
             CartoonAnimationType.RUN -> {
                 val runPhase = (tSec * 12.0).toFloat()
                 val bounce = -abs(sin(runPhase.toDouble())).toFloat() * 0.045f
-                val sprintSlide = sin(progress * PI).toFloat() * 0.16f - 0.08f
+                val sprintSlide = sin(progress * PI).toFloat() * 0.24f - 0.12f
                 PresetKinematics(
                     offsetXFraction = sprintSlide,
                     offsetYFraction = bounce,
@@ -209,11 +339,56 @@ object CartoonAnimationEngine {
                     extraRotationDeg = 6.5f + sin(runPhase.toDouble()).toFloat() * 3.5f,
                 )
             }
+            CartoonAnimationType.PACE_ROAM -> {
+                val cyclePeriodMs = 4_200L
+                val cycle = (localMs % cyclePeriodMs).toFloat() / cyclePeriodMs.toFloat()
+                val goingRight = cycle < 0.5f
+                val sweep = if (goingRight) cycle * 2f else (1f - cycle) * 2f
+                val roamX = -0.22f + sweep * 0.44f
+                val walkPhase = (tSec * 7.2).toFloat()
+                val bob = -abs(sin(walkPhase.toDouble())).toFloat() * 0.024f
+                PresetKinematics(
+                    offsetXFraction = roamX,
+                    offsetYFraction = bob,
+                    walkCycle = sin(walkPhase.toDouble()).toFloat(),
+                    extraRotationDeg = sin(walkPhase.toDouble()).toFloat() * 2.2f,
+                    autoFlipHorizontal = !goingRight,
+                )
+            }
             CartoonAnimationType.SIT -> {
                 val breathe = 1f + 0.02f * sin(tSec * 2.4).toFloat()
                 PresetKinematics(
-                    offsetYFraction = 0.06f,
+                    offsetYFraction = 0.05f,
                     breatheScaleY = breathe,
+                    isSeated = true,
+                )
+            }
+            CartoonAnimationType.SLEEP -> {
+                val breathe = 1f + 0.032f * sin(tSec * 1.6).toFloat()
+                PresetKinematics(
+                    offsetYFraction = 0.07f,
+                    breatheScaleY = breathe,
+                    isSleeping = true,
+                )
+            }
+            CartoonAnimationType.LAUGH_HAPPY -> {
+                val laughBounce = abs(sin(tSec * 7.5)).toFloat()
+                PresetKinematics(
+                    offsetYFraction = -laughBounce * 0.042f,
+                    extraRotationDeg = sin(tSec * 7.5).toFloat() * 4.2f,
+                    breatheScaleY = 1f + laughBounce * 0.045f,
+                    isLaughing = true,
+                )
+            }
+            CartoonAnimationType.CRY_SAD -> {
+                val sob = sin(tSec * 22.0).toFloat() * 0.008f
+                val slump = sin(tSec * 4.2).toFloat() * 1.8f
+                PresetKinematics(
+                    offsetXFraction = sob,
+                    offsetYFraction = 0.028f,
+                    extraRotationDeg = -4.0f + slump,
+                    breatheScaleY = 1f + 0.025f * sin(tSec * 2.6).toFloat(),
+                    isCrying = true,
                 )
             }
             CartoonAnimationType.SLIDE -> {

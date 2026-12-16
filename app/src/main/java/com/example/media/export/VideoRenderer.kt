@@ -1447,15 +1447,19 @@ private class TimelineCompositeOverlay private constructor(
             .filter { it.isCartoonLayer }
             .mapNotNull { it.parsedCartoonSpec() }
             .sortedBy { it.zOrder }
-        activeCartoonSpecs.forEach { spec ->
-            com.example.cartoon.CartoonRenderer.drawCartoonLayer(
+        if (activeCartoonSpecs.isNotEmpty()) {
+            com.example.cartoon.CartoonRenderer.drawCartoonFrame(
                 canvas = canvas,
                 width = overlayWidth.toFloat(),
                 height = overlayHeight.toFloat(),
-                spec = spec,
+                backgroundStyle = com.example.cartoon.CartoonBackgroundStyle.VILLAGE_HILLS,
+                layers = activeCartoonSpecs,
                 globalTimeMs = timeMs,
                 audioItems = audioTrackItems,
-                isSelected = false,
+                context = appContext,
+                selectedLayerId = null,
+                showKeyframePath = false,
+                drawBackground = false,
             )
         }
 

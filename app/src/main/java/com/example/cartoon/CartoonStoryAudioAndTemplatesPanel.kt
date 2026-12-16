@@ -32,19 +32,25 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -185,9 +191,15 @@ fun CartoonAudioVoiceoverPanel(
     onDeleteAudio: (Long) -> Unit,
     characters: List<CartoonLayerSpec> = emptyList(),
     onAssignAudioToCharacter: (String, Long?) -> Unit = { _, _ -> },
+    onGenerateTextToAudio: (text: String, voice: CartoonVoiceProfile, pitch: Float, speed: Float, targetCharacterId: String?) -> Unit = { _, _, _, _, _ -> },
 ) {
     val context = LocalContext.current
     var micPermissionNotice by remember { mutableStateOf<String?>(null) }
+    var ttsText by remember { mutableStateOf("Namaste! Chalo aaj ek nayi kahani banate hain.") }
+    var selectedVoice by remember { mutableStateOf(CartoonVoiceProfile.MALE) }
+    var voicePitch by remember { mutableFloatStateOf(1.0f) }
+    var voiceSpeed by remember { mutableFloatStateOf(1.0f) }
+    var targetSpeakerId by remember { mutableStateOf<String?>(null) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -211,6 +223,199 @@ fun CartoonAudioVoiceoverPanel(
             style = MaterialTheme.typography.titleSmall,
             color = TextPrimary,
         )
+
+        // Multi-Voice Text-to-Audio Generator (Male, Female, Kid / Child, Deep / Elderly)
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = StoryDarkSurface,
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.50f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("cartoon_tts_panel"),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = ProGold,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Text to Audio (Multi-Voice & Lip-Sync)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = ttsText,
+                    onValueChange = { ttsText = it },
+                    label = { Text("Character Dialogue") },
+                    placeholder = { Text("Type dialogue to convert into voice audio...") },
+                    maxLines = 3,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ElectricCyan,
+                        unfocusedBorderColor = NavyBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cartoon_tts_input"),
+                )
+
+                Text("Select Voice Profile", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CartoonVoiceProfile.entries.forEach { profile ->
+                        val active = selectedVoice == profile
+                        FilterChip(
+                            selected = active,
+                            onClick = { selectedVoice = profile },
+                            label = { Text(profile.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = StoryDarkCard,
+                                labelColor = TextSecondary,
+                                selectedContainerColor = ElectricCyan.copy(alpha = 0.22f),
+                                selectedLabelColor = ProGold,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = active,
+                                borderColor = NavyBorder,
+                                selectedBorderColor = ProGold,
+                            ),
+                            modifier = Modifier.testTag("cartoon_tts_voice_${profile.id}"),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pitch: ${((voicePitch * 100).roundToInt())}%",
+                            fontSize = 11.sp,
+                            color = TextSecondary,
+                        )
+                        Slider(
+                            value = voicePitch,
+                            onValueChange = { voicePitch = it.coerceIn(0.65f, 1.55f) },
+                            valueRange = 0.65f..1.55f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = ProGold,
+                                activeTrackColor = ElectricCyan,
+                                inactiveTrackColor = NavyBorder,
+                            ),
+                            modifier = Modifier.testTag("cartoon_tts_pitch_slider"),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Speed: ${String.format(java.util.Locale.US, "%.1fx", voiceSpeed)}",
+                            fontSize = 11.sp,
+                            color = TextSecondary,
+                        )
+                        Slider(
+                            value = voiceSpeed,
+                            onValueChange = { voiceSpeed = it.coerceIn(0.60f, 1.80f) },
+                            valueRange = 0.60f..1.80f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = ElectricCyan,
+                                activeTrackColor = ElectricBlueBright,
+                                inactiveTrackColor = NavyBorder,
+                            ),
+                            modifier = Modifier.testTag("cartoon_tts_speed_slider"),
+                        )
+                    }
+                }
+
+                val speakingActors = characters.filter { !it.actorKind.isVehicle }
+                if (speakingActors.isNotEmpty()) {
+                    Text("Sync to Character", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item("auto_speaker") {
+                            val selected = targetSpeakerId == null
+                            FilterChip(
+                                selected = selected,
+                                onClick = { targetSpeakerId = null },
+                                label = { Text("Auto Selected", fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = StoryDarkCard,
+                                    labelColor = TextSecondary,
+                                    selectedContainerColor = ElectricCyan.copy(alpha = 0.22f),
+                                    selectedLabelColor = ElectricCyan,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = NavyBorder,
+                                    selectedBorderColor = ElectricCyan,
+                                ),
+                            )
+                        }
+                        items(speakingActors, key = { it.layerId }) { actor ->
+                            val selected = targetSpeakerId == actor.layerId
+                            FilterChip(
+                                selected = selected,
+                                onClick = { targetSpeakerId = actor.layerId },
+                                label = { Text(actor.label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = StoryDarkCard,
+                                    labelColor = TextSecondary,
+                                    selectedContainerColor = ElectricCyan.copy(alpha = 0.22f),
+                                    selectedLabelColor = ProGold,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = NavyBorder,
+                                    selectedBorderColor = ProGold,
+                                ),
+                                modifier = Modifier.testTag("cartoon_tts_speaker_${actor.layerId}"),
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        onGenerateTextToAudio(
+                            ttsText,
+                            selectedVoice,
+                            voicePitch,
+                            voiceSpeed,
+                            targetSpeakerId,
+                        )
+                    },
+                    enabled = ttsText.isNotBlank(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ElectricBlueBright,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("cartoon_tts_generate_button"),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Generate Voice & Sync Lip-Sync", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
 
         // Primary Record Voiceover + Import Audio Row
         Row(

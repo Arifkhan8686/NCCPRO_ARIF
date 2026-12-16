@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.MediaClipEntity
@@ -261,6 +263,7 @@ class DarkAnimationEditorTest {
         val repo = ProjectRepository(db.projectDao(), db.exportRecordDao(), db.mediaClipDao(), db.timelineTrackItemDao())
         val importManager = MediaImportManager(context)
 
+        val vmStore = ViewModelStore()
         try {
             val projectId = repo.createProject(
                 title = "Dark Delete System Test",
@@ -294,13 +297,16 @@ class DarkAnimationEditorTest {
             )
             repo.updateClipKeyframes(projectId, clipId, kfTrack)
 
-            val overlayId = repo.addTrackItem(projectId, TrackType.OVERLAY, "CharOverlay", "file:///tmp/ovl.png", 0L, 6_000L)
-            val audioId = repo.addAudioTrackItem(projectId, "BGM Track", "file:///tmp/bgm.mp3", 0L, 5_000L, "", "music")
-            val subtitleId = repo.addTrackItem(projectId, TrackType.TEXT, "Subtitle 1", "Hello NCC PRO", 200L, 3_000L)
+            repo.addTrackItem(projectId, TrackType.OVERLAY, "CharOverlay", "file:///tmp/ovl.png", 0L, 6_000L)
+            repo.addAudioTrackItem(projectId, "BGM Track", "file:///tmp/bgm.mp3", 0L, 5_000L, "", "music")
+            repo.addTrackItem(projectId, TrackType.TEXT, "Subtitle 1", "Hello NCC PRO", 200L, 3_000L)
 
-            val vm = ProjectWorkspaceViewModel(context, projectId, repo, importManager)
+            val vm = ViewModelProvider(
+                vmStore,
+                ProjectWorkspaceViewModel.Factory(context, projectId, repo, importManager),
+            )[ProjectWorkspaceViewModel::class.java]
             suspend fun waitUntilCondition(label: String, check: suspend () -> Boolean) {
-                val deadline = System.currentTimeMillis() + 4_000L
+                val deadline = System.currentTimeMillis() + 5_000L
                 while (System.currentTimeMillis() < deadline) {
                     ShadowLooper.idleMainLooper()
                     if (check()) return
@@ -321,8 +327,9 @@ class DarkAnimationEditorTest {
                 repo.getClipsSnapshot(projectId).firstOrNull()?.parsedKeyframes()?.isEmpty == true
             }
             vm.undo()
-            waitUntilCondition("Undo should restore deleted keyframe") {
-                repo.getClipsSnapshot(projectId).firstOrNull()?.parsedKeyframes()?.isEmpty == false
+            waitUntilCondition("Undo should restore deleted keyframe and track items") {
+                repo.getClipsSnapshot(projectId).firstOrNull()?.parsedKeyframes()?.isEmpty == false &&
+                    repo.getTrackItemsSnapshot(projectId).size == 3
             }
 
             // 2. Delete Overlay Clip -> verify removed -> Undo -> verify restored
@@ -380,6 +387,8 @@ class DarkAnimationEditorTest {
                 projectDeletedCallback && db.projectDao().getProjectById(projectId) == null
             }
         } finally {
+            vmStore.clear()
+            ShadowLooper.idleMainLooper()
             db.close()
         }
     }

@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 data class SlideshowSettings(
@@ -199,33 +201,39 @@ class ProjectWorkspaceViewModel(
 
     // --- Undo / Redo ---
 
+    private val historyMutex = Mutex()
+
     fun undo() {
-        if (undoStack.isEmpty()) return
         viewModelScope.launch {
-            val currentSnapshot = TimelineSnapshot(
-                clips = projectRepository.getClipsSnapshot(projectId),
-                trackItems = projectRepository.getTrackItemsSnapshot(projectId),
-            )
-            redoStack.addLast(currentSnapshot)
-            val previous = undoStack.removeLast()
-            projectRepository.restoreTimelineSnapshot(projectId, previous.clips, previous.trackItems)
-            syncHistoryFlags()
-            importFeedbackFlow.value = "Undone"
+            historyMutex.withLock {
+                if (undoStack.isEmpty()) return@withLock
+                val currentSnapshot = TimelineSnapshot(
+                    clips = projectRepository.getClipsSnapshot(projectId),
+                    trackItems = projectRepository.getTrackItemsSnapshot(projectId),
+                )
+                redoStack.addLast(currentSnapshot)
+                val previous = undoStack.removeLast()
+                projectRepository.restoreTimelineSnapshot(projectId, previous.clips, previous.trackItems)
+                syncHistoryFlags()
+                importFeedbackFlow.value = "Undone"
+            }
         }
     }
 
     fun redo() {
-        if (redoStack.isEmpty()) return
         viewModelScope.launch {
-            val currentSnapshot = TimelineSnapshot(
-                clips = projectRepository.getClipsSnapshot(projectId),
-                trackItems = projectRepository.getTrackItemsSnapshot(projectId),
-            )
-            undoStack.addLast(currentSnapshot)
-            val next = redoStack.removeLast()
-            projectRepository.restoreTimelineSnapshot(projectId, next.clips, next.trackItems)
-            syncHistoryFlags()
-            importFeedbackFlow.value = "Redone"
+            historyMutex.withLock {
+                if (redoStack.isEmpty()) return@withLock
+                val currentSnapshot = TimelineSnapshot(
+                    clips = projectRepository.getClipsSnapshot(projectId),
+                    trackItems = projectRepository.getTrackItemsSnapshot(projectId),
+                )
+                undoStack.addLast(currentSnapshot)
+                val next = redoStack.removeLast()
+                projectRepository.restoreTimelineSnapshot(projectId, next.clips, next.trackItems)
+                syncHistoryFlags()
+                importFeedbackFlow.value = "Redone"
+            }
         }
     }
 
@@ -1177,42 +1185,44 @@ class ProjectWorkspaceViewModel(
      */
     fun deleteSelectedOrActive(fallbackClipId: Long? = null) {
         viewModelScope.launch {
-            when (val sel = timelineEditFlow.value.selection) {
-                is TimelineSelection.MainClip -> {
-                    checkpointForUndo()
-                    projectRepository.removeClip(projectId, sel.clipId)
-                    clearSelection()
-                    importFeedbackFlow.value = if (timelineEditFlow.value.magneticSnapEnabled) {
-                        "Clip deleted · Undo available"
-                    } else {
-                        "Clip deleted"
-                    }
-                }
-                is TimelineSelection.TrackItem -> {
-                    val item = uiState.value.trackItems.firstOrNull { it.id == sel.itemId }
-                    val label = when (item?.trackType) {
-                        TrackType.OVERLAY.id -> "Overlay clip deleted"
-                        TrackType.AUDIO.id -> "Audio clip deleted"
-                        TrackType.TEXT.id -> "Subtitle deleted"
-                        TrackType.STICKER.id -> "Sticker deleted"
-                        else -> "Layer deleted"
-                    }
-                    checkpointForUndo()
-                    projectRepository.removeTrackItem(projectId, sel.itemId)
-                    clearSelection()
-                    importFeedbackFlow.value = "$label · Undo available"
-                }
-                TimelineSelection.None -> {
-                    val targetClipId = fallbackClipId
-                        ?: uiState.value.clips.firstOrNull()?.id
-                        ?: projectRepository.getClipsSnapshot(projectId).firstOrNull()?.id
-                    if (targetClipId != null) {
+            historyMutex.withLock {
+                when (val sel = timelineEditFlow.value.selection) {
+                    is TimelineSelection.MainClip -> {
                         checkpointForUndo()
-                        projectRepository.removeClip(projectId, targetClipId)
+                        projectRepository.removeClip(projectId, sel.clipId)
                         clearSelection()
-                        importFeedbackFlow.value = "Active clip deleted · Undo available"
-                    } else {
-                        importFeedbackFlow.value = "Nothing selected to delete"
+                        importFeedbackFlow.value = if (timelineEditFlow.value.magneticSnapEnabled) {
+                            "Clip deleted · Undo available"
+                        } else {
+                            "Clip deleted"
+                        }
+                    }
+                    is TimelineSelection.TrackItem -> {
+                        val item = uiState.value.trackItems.firstOrNull { it.id == sel.itemId }
+                        val label = when (item?.trackType) {
+                            TrackType.OVERLAY.id -> "Overlay clip deleted"
+                            TrackType.AUDIO.id -> "Audio clip deleted"
+                            TrackType.TEXT.id -> "Subtitle deleted"
+                            TrackType.STICKER.id -> "Sticker deleted"
+                            else -> "Layer deleted"
+                        }
+                        checkpointForUndo()
+                        projectRepository.removeTrackItem(projectId, sel.itemId)
+                        clearSelection()
+                        importFeedbackFlow.value = "$label · Undo available"
+                    }
+                    TimelineSelection.None -> {
+                        val targetClipId = fallbackClipId
+                            ?: uiState.value.clips.firstOrNull()?.id
+                            ?: projectRepository.getClipsSnapshot(projectId).firstOrNull()?.id
+                        if (targetClipId != null) {
+                            checkpointForUndo()
+                            projectRepository.removeClip(projectId, targetClipId)
+                            clearSelection()
+                            importFeedbackFlow.value = "Active clip deleted · Undo available"
+                        } else {
+                            importFeedbackFlow.value = "Nothing selected to delete"
+                        }
                     }
                 }
             }
@@ -1230,43 +1240,47 @@ class ProjectWorkspaceViewModel(
         activeClipOffsetMs: Long,
     ) {
         viewModelScope.launch {
-            val allItems = projectRepository.getTrackItemsSnapshot(projectId)
-            val selectedItem = selectedTrackItemId?.let { id -> allItems.firstOrNull { it.id == id } }
-            if (selectedItem != null) {
-                val track = selectedItem.parsedKeyframes()
-                if (!track.isEmpty) {
-                    val localMs = (playheadMs - selectedItem.startMs).coerceIn(0L, selectedItem.durationMs.coerceAtLeast(1L))
-                    val targetKf = track.findNear(localMs, snapThresholdMs = 600L) ?: track.sortedKeyframes.last()
-                    val updated = track.deleteExact(targetKf.timeOffsetMs)
-                    checkpointForUndo()
-                    projectRepository.updateTrackItemKeyframes(projectId, selectedItem.id, updated)
-                    importFeedbackFlow.value = "Keyframe deleted · Undo available"
-                    return@launch
+            historyMutex.withLock {
+                val allItems = projectRepository.getTrackItemsSnapshot(projectId)
+                val selectedItem = selectedTrackItemId?.let { id -> allItems.firstOrNull { it.id == id } }
+                if (selectedItem != null) {
+                    val track = selectedItem.parsedKeyframes()
+                    if (!track.isEmpty) {
+                        val localMs = (playheadMs - selectedItem.startMs).coerceIn(0L, selectedItem.durationMs.coerceAtLeast(1L))
+                        val targetKf = track.findNear(localMs, snapThresholdMs = 600L) ?: track.sortedKeyframes.last()
+                        val updated = track.deleteExact(targetKf.timeOffsetMs)
+                        checkpointForUndo()
+                        projectRepository.updateTrackItemKeyframes(projectId, selectedItem.id, updated)
+                        importFeedbackFlow.value = "Keyframe deleted · Undo available"
+                        return@withLock
+                    }
                 }
-            }
-            val allClips = projectRepository.getClipsSnapshot(projectId)
-            val clip = activeClipId?.let { id -> allClips.firstOrNull { it.id == id } }
-                ?: allClips.firstOrNull()
-            if (clip != null) {
-                val track = clip.parsedKeyframes()
-                if (!track.isEmpty) {
-                    val localMs = activeClipOffsetMs.coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
-                    val targetKf = track.findNear(localMs, snapThresholdMs = 600L) ?: track.sortedKeyframes.last()
-                    val updated = track.deleteExact(targetKf.timeOffsetMs)
-                    checkpointForUndo()
-                    projectRepository.updateClipKeyframes(projectId, clip.id, updated)
-                    importFeedbackFlow.value = "Keyframe deleted · Undo available"
-                    return@launch
+                val allClips = projectRepository.getClipsSnapshot(projectId)
+                val clip = activeClipId?.let { id -> allClips.firstOrNull { it.id == id } }
+                    ?: allClips.firstOrNull()
+                if (clip != null) {
+                    val track = clip.parsedKeyframes()
+                    if (!track.isEmpty) {
+                        val localMs = activeClipOffsetMs.coerceIn(0L, clip.durationMs.coerceAtLeast(1L))
+                        val targetKf = track.findNear(localMs, snapThresholdMs = 600L) ?: track.sortedKeyframes.last()
+                        val updated = track.deleteExact(targetKf.timeOffsetMs)
+                        checkpointForUndo()
+                        projectRepository.updateClipKeyframes(projectId, clip.id, updated)
+                        importFeedbackFlow.value = "Keyframe deleted · Undo available"
+                        return@withLock
+                    }
                 }
+                importFeedbackFlow.value = "No keyframe found on active clip or layer"
             }
-            importFeedbackFlow.value = "No keyframe found on active clip or layer"
         }
     }
 
     fun deleteCurrentProject(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            projectRepository.deleteProject(projectId)
-            onDeleted()
+            historyMutex.withLock {
+                projectRepository.deleteProject(projectId)
+                onDeleted()
+            }
         }
     }
 

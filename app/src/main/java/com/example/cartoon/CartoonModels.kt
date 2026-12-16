@@ -203,6 +203,11 @@ enum class CartoonPropType(
     BAG("bag", "Bag", 0xFF26A69AL, false),
     OFFICE_DESK("office_desk", "Office Desk", 0xFF8D5524L, true),
     COMPUTER_MONITOR("computer_monitor", "PC Monitor", 0xFF38BDF8L, true),
+    PHONE("phone", "Phone / फ़ोन", 0xFF00E5FFL, true),
+    LAPTOP("laptop", "Laptop / लैपटॉप", 0xFF60A5FAL, true),
+    DUKAAN_SHOP("dukaan_shop", "Dukaan / दुकान", 0xFFF59E0BL, true),
+    CHAIR("chair", "Chair / कुर्सी", 0xFFB45309L, true),
+    TREE("tree", "Tree / पेड़", 0xFF22C55EL, true),
     RED_X_MARK("red_x_mark", "Red X Mark", 0xFFEF4444L, true),
     FILE_WINDOW("file_window", "File Window", 0xFF3B82F6L, true),
     CHECK_MARK("check_mark", "Check Badge", 0xFF10B981L, true),
@@ -230,6 +235,7 @@ enum class CartoonBackgroundStyle(
     val previewAccentArgb: Long,
 ) {
     OFFICE_DESK("office_desk", "Desk & PC", "Office desk, monitor & lamp", 0xFF00E5FFL),
+    DUKAAN_SHOP("dukaan_shop", "Dukaan / Shop", "Storefront counter, shelves & awning", 0xFFF59E0BL),
     VILLAGE_HILLS("village_hills", "Village", "Cottage, hills & sunny sky", 0xFF4CAF50L),
     CITY_STREET("city_street", "City", "Skyline, lamps & crosswalk", 0xFF2979FFL),
     CLASSROOM("classroom", "Classroom", "Chalkboard, desks & clock", 0xFF00897BL),
@@ -286,13 +292,17 @@ enum class CartoonAnimationType(
     IDLE_BREATHING("idle_breathing", "Idle"),
     WALK_SLIDE("walk_slide", "Walk"),
     RUN("run", "Run"),
+    PACE_ROAM("pace_roam", "Pace / Roam"),
     SIT("sit", "Sit"),
+    SLEEP("sleep", "Sleep"),
+    TALK_MOUTH_FLAP("talk_mouth_flap", "Talk"),
+    LAUGH_HAPPY("laugh_happy", "Laugh"),
+    CRY_SAD("cry_sad", "Cry"),
     SLIDE("slide", "Slide"),
     BOUNCE("bounce", "Bounce"),
     JUMP_FLOAT("jump_float", "Jump"),
     WAVE_HAND("wave_hand", "Wave"),
     SHAKE_REACTION("shake_reaction", "Shake"),
-    TALK_MOUTH_FLAP("talk_mouth_flap", "Talk"),
     DESK_TYPING("desk_typing", "Desk Typing"),
     POINT_EXPLAIN("point_explain", "Point & Explain"),
     POP_IN_SLIDE_OUT("pop_in_slide_out", "Pop-In / Out");
@@ -300,6 +310,26 @@ enum class CartoonAnimationType(
     companion object {
         fun fromId(id: String?): CartoonAnimationType =
             entries.firstOrNull { it.id == id } ?: IDLE_BREATHING
+    }
+}
+
+/**
+ * Seat assignment role when a human character boards a vehicle or bullock cart.
+ */
+enum class CartoonSeatRole(
+    val id: String,
+    val label: String,
+) {
+    NONE("none", "Standing / Free"),
+    DRIVER("driver", "Driver"),
+    PASSENGER_1("passenger_1", "Passenger 1"),
+    PASSENGER_2("passenger_2", "Passenger 2");
+
+    companion object {
+        val seatRoles: List<CartoonSeatRole> = entries.filter { it != NONE }
+
+        fun fromId(id: String?): CartoonSeatRole =
+            entries.firstOrNull { it.id == id } ?: NONE
     }
 }
 
@@ -811,6 +841,9 @@ data class CartoonLayerSpec(
     val actorKind: CartoonActorKind = CartoonActorKind.PERSON,
     val personRole: CartoonPersonRole = CartoonPersonRole.STANDARD,
     val assignedAudioTrackId: Long? = null,
+    // Vehicle Driver & Passenger seating attachment
+    val attachedVehicleId: String? = null,
+    val seatRole: CartoonSeatRole = CartoonSeatRole.NONE,
 ) {
     val endMs: Long
         get() = startMs + durationMs.coerceAtLeast(300L)
@@ -920,6 +953,10 @@ data class CartoonLayerSpec(
         if (assignedAudioTrackId != null) {
             root.put("assignedAudioId", assignedAudioTrackId)
         }
+        if (!attachedVehicleId.isNullOrBlank()) {
+            root.put("attachedVehicleId", attachedVehicleId)
+        }
+        root.put("seatRole", seatRole.id)
 
         val propsArr = JSONArray()
         attachedProps.filter { it != CartoonPropType.NONE }.distinct().forEach { propsArr.put(it.id) }
@@ -1063,6 +1100,8 @@ data class CartoonLayerSpec(
                     assignedAudioTrackId = if (root.has("assignedAudioId") && !root.isNull("assignedAudioId")) {
                         root.optLong("assignedAudioId", -1L).takeIf { it > 0L }
                     } else null,
+                    attachedVehicleId = root.optString("attachedVehicleId", "").takeIf { it.isNotBlank() },
+                    seatRole = CartoonSeatRole.fromId(root.optString("seatRole")),
                 )
             }.getOrNull()
         }

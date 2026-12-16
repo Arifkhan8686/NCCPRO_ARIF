@@ -193,7 +193,13 @@ class CartoonVideoMakerTest {
                 audioLipSyncEnabled = true,
             )
             CartoonRenderer.drawCartoonLayer(canvas, 540f, 720f, charLayer, globalTimeMs = 1_250L)
-            assertNotEquals("Character ${style.label} should draw visible pixels", 0, frame.getPixel(270, 440))
+            var charPaintedPixels = 0
+            for (py in 340..560 step 4) {
+                for (px in 200..340 step 4) {
+                    if (Color.alpha(frame.getPixel(px, py)) > 20) charPaintedPixels++
+                }
+            }
+            assertTrue("Character ${style.label} should draw visible pixels ($charPaintedPixels)", charPaintedPixels > 40)
         }
 
         // 3. Render all 6 standalone props & all 5 speech bubbles/titles

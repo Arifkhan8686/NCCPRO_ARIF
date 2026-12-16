@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AirlineSeatReclineNormal
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.VoiceOverOff
@@ -74,9 +76,9 @@ import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
 /**
- * Modular Phase 2 (Character Creator) + Phase 3 (Lip Sync & Mouth Animation) Inspector Editor.
- * Supports multiple independent characters, 5 styles, 6+ expressions, hair/face/outfit customization,
- * skin/hair/shirt/pants color pickers, character size/position, attachable props, and viseme lip-sync.
+ * Modular Phase 2 (Character Creator) + Phase 3 (Lip Sync & Mouth Animation) + Vehicle Seating Inspector Editor.
+ * Supports multiple independent characters, 5 styles, 7 expressions, hair/face/outfit customization,
+ * skin/hair/shirt/pants color pickers, vehicle driver/passenger seating, attachable props, and viseme lip-sync.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,6 +93,9 @@ fun CartoonCharacterEditor(
     onDuplicateCharacter: (String) -> Unit,
     onDeleteCharacter: (String) -> Unit,
     onUpdateCharacter: ((CartoonLayerSpec) -> CartoonLayerSpec) -> Unit,
+    onBoardVehicle: (actorId: String, vehicleId: String, role: CartoonSeatRole) -> Unit = { _, _, _ -> },
+    onExitVehicle: (actorId: String) -> Unit = {},
+    onQuickBoardVehicle: (vehicleId: String, role: CartoonSeatRole) -> Unit = { _, _ -> },
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Multi-Character Cast Strip (Add, Select, Duplicate, Delete)
@@ -160,28 +165,165 @@ fun CartoonCharacterEditor(
                             if (isSel) {
                                 IconButton(
                                     onClick = { onDuplicateCharacter(charLayer.layerId) },
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("cartoon_char_duplicate_button"),
+                                    modifier = Modifier.testTag("cartoon_char_duplicate_button"),
                                 ) {
                                     Icon(
                                         Icons.Rounded.ContentCopy,
                                         contentDescription = "Duplicate character",
                                         tint = ElectricCyan,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                                 IconButton(
                                     onClick = { onDeleteCharacter(charLayer.layerId) },
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("cartoon_char_delete_button"),
+                                    modifier = Modifier.testTag("cartoon_char_delete_button"),
                                 ) {
                                     Icon(
                                         Icons.Rounded.DeleteOutline,
                                         contentDescription = "Delete character",
                                         tint = StatusCrimson,
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val vehiclesInScene = characters.filter { it.actorKind.isVehicle }
+        if (selectedCharacter != null && (selectedCharacter.actorKind.isVehicle || (selectedCharacter.actorKind == CartoonActorKind.PERSON && vehiclesInScene.isNotEmpty()))) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = NavySurface,
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("cartoon_vehicle_seating_panel"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsCar,
+                            contentDescription = null,
+                            tint = ProGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (selectedCharacter.actorKind.isVehicle) {
+                                "${selectedCharacter.label} · Driver & Passengers"
+                            } else {
+                                "Vehicle & Cart Seating (${selectedCharacter.label})"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                        )
+                    }
+
+                    if (selectedCharacter.actorKind.isVehicle) {
+                        CartoonSeatRole.seatRoles.forEach { role ->
+                            val occupant = characters.firstOrNull {
+                                it.attachedVehicleId == selectedCharacter.layerId && it.seatRole == role
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AirlineSeatReclineNormal,
+                                        contentDescription = null,
+                                        tint = if (occupant != null) ElectricCyan else TextMuted,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "${role.label}: ${occupant?.label ?: "Empty"}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (occupant != null) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (occupant != null) {
+                                    OutlinedButton(
+                                        onClick = { onExitVehicle(occupant.layerId) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, StatusCrimson),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("cartoon_seat_exit_${role.id}"),
+                                    ) {
+                                        Text("Exit", color = StatusCrimson, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { onQuickBoardVehicle(selectedCharacter.layerId, role) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("cartoon_seat_board_${role.id}"),
+                                    ) {
+                                        Text("+ Board", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val currentVehicle = vehiclesInScene.firstOrNull { it.layerId == selectedCharacter.attachedVehicleId }
+                        if (currentVehicle != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Riding ${currentVehicle.label} (${selectedCharacter.seatRole.label})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ElectricCyan,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedButton(
+                                    onClick = { onExitVehicle(selectedCharacter.layerId) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, StatusCrimson),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("cartoon_actor_exit_vehicle_button"),
+                                ) {
+                                    Text("Exit Vehicle", color = StatusCrimson, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        vehiclesInScene.forEach { veh ->
+                            Text("Board ${veh.label}:", fontSize = 11.sp, color = TextSecondary)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CartoonSeatRole.seatRoles.forEach { role ->
+                                    val isInThisSeat = selectedCharacter.attachedVehicleId == veh.layerId && selectedCharacter.seatRole == role
+                                    FilterChip(
+                                        selected = isInThisSeat,
+                                        onClick = { onBoardVehicle(selectedCharacter.layerId, veh.layerId, role) },
+                                        label = { Text(role.label, fontSize = 11.sp) },
+                                        colors = cartoonChipColors(),
+                                        border = cartoonChipBorder(isInThisSeat),
+                                        modifier = Modifier.testTag("cartoon_board_${veh.layerId}_${role.id}"),
                                     )
                                 }
                             }

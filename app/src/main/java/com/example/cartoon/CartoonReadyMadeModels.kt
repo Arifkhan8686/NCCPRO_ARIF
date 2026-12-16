@@ -31,10 +31,13 @@ enum class CartoonActorKind(
     DOG("dog", "Dog", CartoonActorCategory.ANIMALS),
     CAT("cat", "Cat", CartoonActorCategory.ANIMALS),
     COW("cow", "Cow", CartoonActorCategory.ANIMALS),
+    BULL("bull", "Bull", CartoonActorCategory.ANIMALS),
     CAR("car", "Car", CartoonActorCategory.VEHICLES),
     BIKE("bike", "Bike", CartoonActorCategory.VEHICLES),
-    BUS("bus", "Auto / Bus", CartoonActorCategory.VEHICLES),
-    TRUCK("truck", "Truck", CartoonActorCategory.VEHICLES);
+    AUTO("auto", "Auto", CartoonActorCategory.VEHICLES),
+    BUS("bus", "Bus", CartoonActorCategory.VEHICLES),
+    TRUCK("truck", "Truck", CartoonActorCategory.VEHICLES),
+    BULLOCK_CART("bullock_cart", "Bullock Cart", CartoonActorCategory.VEHICLES);
 
     val isVehicle: Boolean
         get() = category == CartoonActorCategory.VEHICLES
@@ -50,7 +53,7 @@ enum class CartoonActorKind(
 
 /**
  * Visual role details rendered directly on 2D cartoon people (Police cap/badge, Doctor coat/stethoscope,
- * Elderly beard/glasses/cane, Woman/Girl dress silhouette, Child cute proportions).
+ * Elderly beard/glasses/cane, Woman/Girl dress silhouette, Child cute proportions, Shopkeeper apron, Driver cap/vest).
  */
 enum class CartoonPersonRole(
     val id: String,
@@ -63,7 +66,9 @@ enum class CartoonPersonRole(
     POLICE("police", "Police"),
     DOCTOR("doctor", "Doctor"),
     BUSINESSMAN("businessman", "Business"),
-    VILLAGER("villager", "Villager");
+    VILLAGER("villager", "Villager"),
+    SHOPKEEPER("shopkeeper", "Shopkeeper"),
+    DRIVER("driver", "Driver");
 
     companion object {
         fun fromId(id: String?): CartoonPersonRole =
@@ -282,6 +287,42 @@ enum class CartoonReadyMadeActor(
         defaultAnimation = CartoonAnimationType.WALK_SLIDE,
         defaultScale = 1.04f,
     ),
+    SHOPKEEPER(
+        id = "shopkeeper",
+        displayName = "Shopkeeper",
+        hindiName = "दुकानदार",
+        category = CartoonActorCategory.PEOPLE,
+        actorKind = CartoonActorKind.PERSON,
+        personRole = CartoonPersonRole.SHOPKEEPER,
+        characterStyle = CartoonCharacterStyle.CLASSIC_COMIC,
+        hairStyle = CartoonHairStyle.SIDE_PART,
+        faceStyle = CartoonFaceStyle.BEARD_STUBBLE,
+        outfitStyle = CartoonOutfitStyle.KURTA_SCARF,
+        skinColorArgb = 0xFFE6B083L,
+        primaryColorArgb = 0xFFF59E0BL,
+        secondaryColorArgb = 0xFF1E293BL,
+        hairColorArgb = 0xFF231F20L,
+        defaultAnimation = CartoonAnimationType.TALK_MOUTH_FLAP,
+        defaultScale = 1.04f,
+    ),
+    DRIVER(
+        id = "driver",
+        displayName = "Driver",
+        hindiName = "ड्राइवर",
+        category = CartoonActorCategory.PEOPLE,
+        actorKind = CartoonActorKind.PERSON,
+        personRole = CartoonPersonRole.DRIVER,
+        characterStyle = CartoonCharacterStyle.CLASSIC_COMIC,
+        hairStyle = CartoonHairStyle.SHORT_CLASSIC,
+        faceStyle = CartoonFaceStyle.EXPRESSIVE_BROWS,
+        outfitStyle = CartoonOutfitStyle.CASUAL_TEE,
+        skinColorArgb = 0xFFDFA678L,
+        primaryColorArgb = 0xFF0284C7L,
+        secondaryColorArgb = 0xFF1E293BL,
+        hairColorArgb = 0xFF1C1917L,
+        defaultAnimation = CartoonAnimationType.SIT,
+        defaultScale = 1.02f,
+    ),
 
     // 4 Ready-Made Animated Animals
     HORSE(
@@ -336,8 +377,21 @@ enum class CartoonReadyMadeActor(
         defaultScale = 1.10f,
         defaultPosY = 0.71f,
     ),
+    BULL(
+        id = "bull",
+        displayName = "Bull",
+        hindiName = "बैल",
+        category = CartoonActorCategory.ANIMALS,
+        actorKind = CartoonActorKind.BULL,
+        primaryColorArgb = 0xFFF1F5F9L,
+        secondaryColorArgb = 0xFF78350FL,
+        hairColorArgb = 0xFFF59E0BL,
+        defaultAnimation = CartoonAnimationType.WALK_SLIDE,
+        defaultScale = 1.14f,
+        defaultPosY = 0.71f,
+    ),
 
-    // 4 Ready-Made Animated Vehicles
+    // 6 Ready-Made Animated Vehicles
     CAR(
         id = "car",
         displayName = "Car",
@@ -364,9 +418,22 @@ enum class CartoonReadyMadeActor(
         defaultScale = 1.0f,
         defaultPosY = 0.75f,
     ),
+    AUTO(
+        id = "auto",
+        displayName = "Auto",
+        hindiName = "ऑटो",
+        category = CartoonActorCategory.VEHICLES,
+        actorKind = CartoonActorKind.AUTO,
+        primaryColorArgb = 0xFF16A34AL,
+        secondaryColorArgb = 0xFFFACC15L,
+        hairColorArgb = 0xFF1E293BL,
+        defaultAnimation = CartoonAnimationType.WALK_SLIDE,
+        defaultScale = 1.14f,
+        defaultPosY = 0.73f,
+    ),
     BUS(
         id = "bus",
-        displayName = "Auto / Bus",
+        displayName = "Bus",
         hindiName = "बस",
         category = CartoonActorCategory.VEHICLES,
         actorKind = CartoonActorKind.BUS,
@@ -388,6 +455,19 @@ enum class CartoonReadyMadeActor(
         hairColorArgb = 0xFFF5C542L,
         defaultAnimation = CartoonAnimationType.WALK_SLIDE,
         defaultScale = 1.28f,
+        defaultPosY = 0.72f,
+    ),
+    BULLOCK_CART(
+        id = "bullock_cart",
+        displayName = "Bullock Cart",
+        hindiName = "बैलगाड़ी",
+        category = CartoonActorCategory.VEHICLES,
+        actorKind = CartoonActorKind.BULLOCK_CART,
+        primaryColorArgb = 0xFF92400EL,
+        secondaryColorArgb = 0xFFF8FAFC,
+        hairColorArgb = 0xFFD97706L,
+        defaultAnimation = CartoonAnimationType.WALK_SLIDE,
+        defaultScale = 1.32f,
         defaultPosY = 0.72f,
     );
 

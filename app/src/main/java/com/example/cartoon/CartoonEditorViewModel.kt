@@ -503,6 +503,11 @@ class CartoonEditorViewModel(
         val (coords, anim) = when (prop) {
             CartoonPropType.OFFICE_DESK -> floatArrayOf(0.50f, 0.80f, 1.75f) to CartoonAnimationType.IDLE_BREATHING
             CartoonPropType.COMPUTER_MONITOR -> floatArrayOf(0.72f, 0.60f, 1.05f) to CartoonAnimationType.IDLE_BREATHING
+            CartoonPropType.PHONE -> floatArrayOf(0.58f, 0.44f, 0.92f) to CartoonAnimationType.BOUNCE
+            CartoonPropType.LAPTOP -> floatArrayOf(0.60f, 0.58f, 1.05f) to CartoonAnimationType.IDLE_BREATHING
+            CartoonPropType.DUKAAN_SHOP -> floatArrayOf(0.50f, 0.56f, 1.48f) to CartoonAnimationType.IDLE_BREATHING
+            CartoonPropType.CHAIR -> floatArrayOf(0.38f, 0.68f, 1.02f) to CartoonAnimationType.IDLE_BREATHING
+            CartoonPropType.TREE -> floatArrayOf(0.80f, 0.54f, 1.38f) to CartoonAnimationType.IDLE_BREATHING
             CartoonPropType.RED_X_MARK -> floatArrayOf(0.74f, 0.26f, 0.90f) to CartoonAnimationType.SHAKE_REACTION
             CartoonPropType.FILE_WINDOW -> floatArrayOf(0.66f, 0.34f, 1.12f) to CartoonAnimationType.POP_IN_SLIDE_OUT
             CartoonPropType.CHECK_MARK -> floatArrayOf(0.74f, 0.26f, 0.88f) to CartoonAnimationType.BOUNCE
@@ -816,16 +821,40 @@ class CartoonEditorViewModel(
     }
 
     fun applyQuickAction(action: CartoonAnimationType) {
-        val selected = _uiState.value.selectedLayer ?: return
+        _uiState.value.selectedLayer ?: return
         pushUndoSnapshot()
         updateSelectedLayer { layer ->
+            val shouldStepOffVehicle = layer.attachedVehicleId != null && (
+                action == CartoonAnimationType.WALK_SLIDE ||
+                    action == CartoonAnimationType.RUN ||
+                    action == CartoonAnimationType.PACE_ROAM ||
+                    action == CartoonAnimationType.JUMP_FLOAT ||
+                    action == CartoonAnimationType.BOUNCE ||
+                    action == CartoonAnimationType.SLIDE
+                )
             val enableTalk = action == CartoonAnimationType.TALK_MOUTH_FLAP ||
                 action == CartoonAnimationType.POINT_EXPLAIN
+            val nextExpression = when (action) {
+                CartoonAnimationType.LAUGH_HAPPY -> CartoonExpression.LAUGHING
+                CartoonAnimationType.CRY_SAD -> CartoonExpression.SAD
+                CartoonAnimationType.SLEEP -> CartoonExpression.IDLE
+                CartoonAnimationType.TALK_MOUTH_FLAP, CartoonAnimationType.POINT_EXPLAIN -> CartoonExpression.TALKING
+                else -> if (layer.baseExpression == CartoonExpression.TALKING ||
+                    layer.baseExpression == CartoonExpression.LAUGHING ||
+                    layer.baseExpression == CartoonExpression.SAD
+                ) {
+                    CartoonExpression.HAPPY
+                } else {
+                    layer.baseExpression
+                }
+            }
             layer.copy(
                 animationType = action,
                 talkingEnabled = enableTalk,
-                audioLipSyncEnabled = if (enableTalk) true else layer.audioLipSyncEnabled,
-                baseExpression = if (enableTalk) CartoonExpression.TALKING else layer.baseExpression,
+                audioLipSyncEnabled = if (enableTalk) true else if (action == CartoonAnimationType.SLEEP) false else layer.audioLipSyncEnabled,
+                baseExpression = nextExpression,
+                attachedVehicleId = if (shouldStepOffVehicle) null else layer.attachedVehicleId,
+                seatRole = if (shouldStepOffVehicle) CartoonSeatRole.NONE else layer.seatRole,
             )
         }
     }
@@ -843,11 +872,154 @@ class CartoonEditorViewModel(
         }
     }
 
+    fun boardVehicle(actorLayerId: String, vehicleLayerId: String, role: CartoonSeatRole) {
+        if (role == CartoonSeatRole.NONE) {
+            exitVehicle(actorLayerId)
+            return
+        }
+        val state = _uiState.value
+        val actor = state.layers.firstOrNull { it.layerId == actorLayerId } ?: return
+        val vehicle = state.layers.firstOrNull { it.layerId == vehicleLayerId } ?: return
+        if (actor.actorKind != CartoonActorKind.PERSON || !vehicle.actorKind.isVehicle) return
+
+        pushUndoSnapshot()
+        _uiState.update { cur ->
+            val updatedLayers = cur.layers.map { layer ->
+                when {
+                    layer.layerId == actorLayerId -> layer.copy(
+                        attachedVehicleId = vehicleLayerId,
+                        seatRole = role,
+                        animationType = CartoonAnimationType.SIT,
+                        talkingEnabled = false,
+                        zOrder = maxOf(layer.zOrder, vehicle.zOrder + 1),
+                    )
+                    // Vacate any previous occupant in the same vehicle seat
+                    layer.attachedVehicleId == vehicleLayerId && layer.seatRole == role -> layer.copy(
+                        attachedVehicleId = null,
+                        seatRole = CartoonSeatRole.NONE,
+                        animationType = CartoonAnimationType.IDLE_BREATHING,
+                    )
+                    else -> layer
+                }
+            }
+            val updatedScenes = cur.scenes.mapIndexed { idx, scene ->
+                if (idx == cur.activeSceneIndex) scene.copy(layers = updatedLayers) else scene
+            }
+            cur.copy(
+                scenes = updatedScenes,
+                snackbarMessage = "${actor.label} boarded ${vehicle.label} (${role.label})",
+            )
+        }
+    }
+
+    fun exitVehicle(actorLayerId: String) {
+        val actor = _uiState.value.layers.firstOrNull { it.layerId == actorLayerId } ?: return
+        if (actor.attachedVehicleId == null && actor.seatRole == CartoonSeatRole.NONE) return
+
+        pushUndoSnapshot()
+        _uiState.update { cur ->
+            val vehicle = cur.layers.firstOrNull { it.layerId == actor.attachedVehicleId }
+            val safeX = ((vehicle?.posX ?: actor.posX) - 0.14f).coerceIn(0.14f, 0.86f)
+            val safeY = (vehicle?.posY ?: 0.68f).coerceIn(0.42f, 0.82f)
+            val updatedLayers = cur.layers.map { layer ->
+                if (layer.layerId == actorLayerId) {
+                    layer.copy(
+                        attachedVehicleId = null,
+                        seatRole = CartoonSeatRole.NONE,
+                        posX = safeX,
+                        posY = safeY,
+                        animationType = CartoonAnimationType.IDLE_BREATHING,
+                    )
+                } else {
+                    layer
+                }
+            }
+            val updatedScenes = cur.scenes.mapIndexed { idx, scene ->
+                if (idx == cur.activeSceneIndex) scene.copy(layers = updatedLayers) else scene
+            }
+            cur.copy(
+                scenes = updatedScenes,
+                snackbarMessage = "${actor.label} exited vehicle",
+            )
+        }
+    }
+
+    fun quickBoardVehicle(vehicleLayerId: String, role: CartoonSeatRole) {
+        if (role == CartoonSeatRole.NONE) return
+        val state = _uiState.value
+        val vehicle = state.layers.firstOrNull { it.layerId == vehicleLayerId } ?: return
+        if (!vehicle.actorKind.isVehicle) return
+
+        val availablePerson = state.layers.firstOrNull {
+            it.layerType == CartoonLayerType.CHARACTER &&
+                it.actorKind == CartoonActorKind.PERSON &&
+                it.attachedVehicleId == null
+        }
+
+        if (availablePerson != null) {
+            boardVehicle(availablePerson.layerId, vehicleLayerId, role)
+        } else {
+            val preset = when (role) {
+                CartoonSeatRole.DRIVER -> CartoonReadyMadeActor.DRIVER
+                CartoonSeatRole.PASSENGER_1 -> CartoonReadyMadeActor.WOMAN
+                CartoonSeatRole.PASSENGER_2 -> CartoonReadyMadeActor.BOY
+                CartoonSeatRole.NONE -> CartoonReadyMadeActor.MAN
+            }
+            pushUndoSnapshot()
+            _uiState.update { cur ->
+                val curScene = cur.activeScene
+                val nextZ = (curScene.layers.maxOfOrNull { it.zOrder } ?: 0) + 1
+                val newRider = preset.toLayerSpec(
+                    sceneId = curScene.sceneId,
+                    startMs = vehicle.startMs,
+                    durationMs = vehicle.durationMs,
+                    posX = vehicle.posX,
+                    posY = vehicle.posY,
+                    zOrder = nextZ,
+                ).copy(
+                    attachedVehicleId = vehicleLayerId,
+                    seatRole = role,
+                    animationType = CartoonAnimationType.SIT,
+                )
+                val updatedLayers = curScene.layers.map { layer ->
+                    if (layer.attachedVehicleId == vehicleLayerId && layer.seatRole == role) {
+                        layer.copy(
+                            attachedVehicleId = null,
+                            seatRole = CartoonSeatRole.NONE,
+                            animationType = CartoonAnimationType.IDLE_BREATHING,
+                        )
+                    } else {
+                        layer
+                    }
+                } + newRider
+                val updatedScenes = cur.scenes.mapIndexed { idx, scene ->
+                    if (idx == cur.activeSceneIndex) scene.copy(layers = updatedLayers) else scene
+                }
+                cur.copy(
+                    scenes = updatedScenes,
+                    snackbarMessage = "Added ${preset.displayName} as ${role.label} on ${vehicle.label}",
+                )
+            }
+        }
+    }
+
     fun deleteLayer(layerId: String) {
         val target = _uiState.value.layers.firstOrNull { it.layerId == layerId } ?: return
         pushUndoSnapshot()
         _uiState.update { state ->
-            val remaining = state.layers.filterNot { it.layerId == layerId }
+            val remaining = state.layers
+                .filterNot { it.layerId == layerId }
+                .map { layer ->
+                    if (layer.attachedVehicleId == layerId) {
+                        layer.copy(
+                            attachedVehicleId = null,
+                            seatRole = CartoonSeatRole.NONE,
+                            animationType = CartoonAnimationType.IDLE_BREATHING,
+                        )
+                    } else {
+                        layer
+                    }
+                }
             val updatedScenes = state.scenes.mapIndexed { idx, scene ->
                 if (idx == state.activeSceneIndex) scene.copy(layers = remaining) else scene
             }
@@ -931,6 +1103,78 @@ class CartoonEditorViewModel(
                 audioCategory = "sfx",
             )
             refreshAudioTracks("SFX added: ${sfx.name}")
+        }
+    }
+
+    fun generateTextToAudio(
+        text: String,
+        voice: CartoonVoiceProfile,
+        pitch: Float = 1.0f,
+        speed: Float = 1.0f,
+        targetCharacterId: String? = null,
+    ) {
+        if (text.isBlank()) {
+            _uiState.update { it.copy(snackbarMessage = "Enter dialogue text to generate audio") }
+            return
+        }
+        viewModelScope.launch {
+            val generated = CartoonVoiceSynthesizer.synthesizeTextToProjectAudio(
+                context = context,
+                projectId = projectId,
+                text = text,
+                voice = voice,
+                pitch = pitch,
+                speed = speed,
+            )
+            val cur = _uiState.value
+            val startMs = cur.playheadMs.coerceIn(0L, (cur.sceneDurationMs - 400L).coerceAtLeast(0L))
+            val newTrackId = projectRepository.addAudioTrackItem(
+                projectId = projectId,
+                label = generated.displayLabel,
+                uri = generated.uri.toString(),
+                startMs = startMs,
+                durationMs = generated.durationMs,
+                waveformPeaks = AudioWaveformExtractor.serializePeaks(generated.waveformPeaks),
+                audioCategory = "voice",
+            )
+
+            val speakerId = targetCharacterId
+                ?: cur.selectedCharacter?.takeIf { !it.actorKind.isVehicle }?.layerId
+                ?: cur.layers.firstOrNull { it.layerType == CartoonLayerType.CHARACTER && !it.actorKind.isVehicle }?.layerId
+
+            if (speakerId != null) {
+                pushUndoSnapshot()
+                _uiState.update { state ->
+                    val updatedScenes = state.scenes.mapIndexed { idx, scene ->
+                        if (idx == state.activeSceneIndex) {
+                            scene.copy(
+                                layers = scene.layers.map { layer ->
+                                    if (layer.layerId == speakerId) {
+                                        layer.copy(
+                                            assignedAudioTrackId = newTrackId,
+                                            audioLipSyncEnabled = true,
+                                            mouthFlapEnabled = true,
+                                            talkingEnabled = true,
+                                            animationType = if (layer.seatRole == CartoonSeatRole.NONE) {
+                                                CartoonAnimationType.TALK_MOUTH_FLAP
+                                            } else {
+                                                layer.animationType
+                                            },
+                                            baseExpression = CartoonExpression.TALKING,
+                                        )
+                                    } else {
+                                        layer
+                                    }
+                                }
+                            )
+                        } else {
+                            scene
+                        }
+                    }
+                    state.copy(scenes = updatedScenes)
+                }
+            }
+            refreshAudioTracks("Generated ${voice.label} voice & synced lip-sync")
         }
     }
 

@@ -168,6 +168,26 @@ object CartoonStoryOverlayRenderer {
                 drawComputerMonitorProp(canvas, unit, accentColor, alphaInt, timeMs, fill, ink)
                 return true
             }
+            CartoonPropType.PHONE -> {
+                drawPhoneProp(canvas, unit, accentColor, alphaInt, timeMs, fill, ink)
+                return true
+            }
+            CartoonPropType.LAPTOP -> {
+                drawLaptopProp(canvas, unit, accentColor, alphaInt, timeMs, fill, ink)
+                return true
+            }
+            CartoonPropType.DUKAAN_SHOP -> {
+                drawDukaanKioskProp(canvas, unit, accentColor, alphaInt, fill, ink)
+                return true
+            }
+            CartoonPropType.CHAIR -> {
+                drawChairProp(canvas, unit, accentColor, alphaInt, fill, ink)
+                return true
+            }
+            CartoonPropType.TREE -> {
+                drawTreeProp(canvas, unit, accentColor, alphaInt, timeMs, fill, ink)
+                return true
+            }
             CartoonPropType.RED_X_MARK -> {
                 drawRedXMarkProp(canvas, unit, accentColor, alphaInt, timeMs, fill, ink)
                 return true
@@ -194,6 +214,200 @@ object CartoonStoryOverlayRenderer {
             }
             else -> return false
         }
+    }
+
+    private fun drawPhoneProp(
+        canvas: Canvas,
+        unit: Float,
+        accentColor: Int,
+        alphaInt: Int,
+        timeMs: Long,
+        fill: Paint,
+        ink: Paint,
+    ) {
+        val phoneW = unit * 0.54f
+        val phoneH = unit * 0.96f
+        val rect = RectF(-phoneW / 2f, -phoneH / 2f, phoneW / 2f, phoneH / 2f)
+
+        fill.color = Color.argb(alphaInt, 15, 23, 42)
+        canvas.drawRoundRect(rect, unit * 0.10f, unit * 0.10f, fill)
+        canvas.drawRoundRect(rect, unit * 0.10f, unit * 0.10f, ink)
+
+        val pad = unit * 0.048f
+        val screen = RectF(rect.left + pad, rect.top + pad * 1.4f, rect.right - pad, rect.bottom - pad * 1.5f)
+        fill.color = Color.argb(alphaInt, 30, 58, 138)
+        canvas.drawRoundRect(screen, unit * 0.06f, unit * 0.06f, fill)
+
+        // Glowing notification card + app tiles
+        val pulse = 0.72f + 0.28f * sin(timeMs * 0.006f)
+        fill.color = Color.argb((alphaInt * pulse).roundToInt().coerceIn(50, 255), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        canvas.drawRoundRect(RectF(screen.left + pad, screen.top + pad, screen.right - pad, screen.top + screen.height() * 0.34f), 6f, 6f, fill)
+
+        val tileColors = intArrayOf(0xFF34D399.toInt(), 0xFFF59E0B.toInt(), 0xFFEC4899.toInt(), 0xFF38BDF8.toInt())
+        val tileSize = (screen.width() - pad * 3f) / 2f
+        for (i in 0..3) {
+            val col = i % 2
+            val row = i / 2
+            val tx = screen.left + pad + col * (tileSize + pad)
+            val ty = screen.top + screen.height() * 0.42f + row * (tileSize + pad * 0.8f)
+            fill.color = Color.argb(alphaInt, Color.red(tileColors[i]), Color.green(tileColors[i]), Color.blue(tileColors[i]))
+            canvas.drawRoundRect(RectF(tx, ty, tx + tileSize, ty + tileSize * 0.78f), 6f, 6f, fill)
+        }
+        // Speaker notch
+        fill.color = Color.argb(alphaInt, 148, 163, 184)
+        canvas.drawRoundRect(RectF(-unit * 0.08f, rect.top + pad * 0.45f, unit * 0.08f, rect.top + pad * 0.85f), 3f, 3f, fill)
+    }
+
+    private fun drawLaptopProp(
+        canvas: Canvas,
+        unit: Float,
+        accentColor: Int,
+        alphaInt: Int,
+        timeMs: Long,
+        fill: Paint,
+        ink: Paint,
+    ) {
+        val scrW = unit * 1.06f
+        val scrH = unit * 0.64f
+        val lid = RectF(-scrW / 2f, -scrH * 0.82f, scrW / 2f, scrH * 0.18f)
+
+        // Screen lid
+        fill.color = Color.argb(alphaInt, 30, 41, 59)
+        canvas.drawRoundRect(lid, 10f, 10f, fill)
+        canvas.drawRoundRect(lid, 10f, 10f, ink)
+
+        val pad = unit * 0.055f
+        val inner = RectF(lid.left + pad, lid.top + pad, lid.right - pad, lid.bottom - pad)
+        fill.color = Color.argb(alphaInt, 15, 23, 42)
+        canvas.drawRoundRect(inner, 6f, 6f, fill)
+
+        val blink = 0.75f + 0.25f * sin(timeMs * 0.005f)
+        fill.color = Color.argb((alphaInt * blink).roundToInt().coerceIn(50, 255), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        canvas.drawRoundRect(RectF(inner.left + pad, inner.top + pad, inner.left + inner.width() * 0.62f, inner.top + inner.height() * 0.36f), 4f, 4f, fill)
+        fill.color = Color.argb(alphaInt, 56, 189, 248)
+        canvas.drawRoundRect(RectF(inner.left + pad, inner.top + inner.height() * 0.48f, inner.right - pad, inner.top + inner.height() * 0.66f), 4f, 4f, fill)
+
+        // Slanted aluminum keyboard base
+        val base = Path().apply {
+            moveTo(lid.left, lid.bottom)
+            lineTo(lid.right, lid.bottom)
+            lineTo(lid.right + unit * 0.16f, lid.bottom + unit * 0.24f)
+            lineTo(lid.left - unit * 0.16f, lid.bottom + unit * 0.24f)
+            close()
+        }
+        fill.color = Color.argb(alphaInt, 148, 163, 184)
+        canvas.drawPath(base, fill)
+        canvas.drawPath(base, ink)
+
+        // Trackpad & keys bar
+        fill.color = Color.argb(alphaInt, 51, 65, 85)
+        canvas.drawRoundRect(RectF(-scrW * 0.42f, lid.bottom + unit * 0.04f, scrW * 0.42f, lid.bottom + unit * 0.12f), 4f, 4f, fill)
+        canvas.drawRoundRect(RectF(-unit * 0.14f, lid.bottom + unit * 0.14f, unit * 0.14f, lid.bottom + unit * 0.21f), 4f, 4f, fill)
+    }
+
+    private fun drawDukaanKioskProp(
+        canvas: Canvas,
+        unit: Float,
+        accentColor: Int,
+        alphaInt: Int,
+        fill: Paint,
+        ink: Paint,
+    ) {
+        val w = unit * 1.24f
+        val h = unit * 1.06f
+        val body = RectF(-w / 2f, -h * 0.34f, w / 2f, h * 0.48f)
+
+        // Shop walls & counter
+        fill.color = Color.argb(alphaInt, 254, 243, 199)
+        canvas.drawRoundRect(body, 10f, 10f, fill)
+        canvas.drawRoundRect(body, 10f, 10f, ink)
+
+        // Counter window opening
+        fill.color = Color.argb(alphaInt, 30, 41, 59)
+        canvas.drawRoundRect(RectF(body.left + w * 0.12f, body.top + h * 0.16f, body.right - w * 0.12f, body.top + h * 0.46f), 6f, 6f, fill)
+        // Candy/fruit jars on shelf
+        val cols = intArrayOf(0xFFEF4444.toInt(), 0xFF10B981.toInt(), 0xFFF59E0B.toInt())
+        for (i in 0..2) {
+            fill.color = Color.argb(alphaInt, Color.red(cols[i]), Color.green(cols[i]), Color.blue(cols[i]))
+            val jx = body.left + w * (0.24f + i * 0.24f)
+            canvas.drawCircle(jx, body.top + h * 0.34f, unit * 0.075f, fill)
+        }
+
+        // Front counter ledge
+        fill.color = Color.argb(alphaInt, 180, 83, 9)
+        val counter = RectF(body.left - unit * 0.06f, body.top + h * 0.44f, body.right + unit * 0.06f, body.bottom)
+        canvas.drawRoundRect(counter, 8f, 8f, fill)
+        canvas.drawRoundRect(counter, 8f, 8f, ink)
+
+        // Striped awning roof
+        val awningTop = -h * 0.56f
+        val awningBot = -h * 0.26f
+        val stripes = 5
+        val sw = (w + unit * 0.16f) / stripes
+        val startX = body.left - unit * 0.08f
+        for (i in 0 until stripes) {
+            fill.color = if (i % 2 == 0) accentColor else Color.argb(alphaInt, 255, 251, 235)
+            canvas.drawRect(startX + i * sw, awningTop, startX + (i + 1) * sw, awningBot, fill)
+        }
+        canvas.drawRect(startX, awningTop, startX + w + unit * 0.16f, awningBot, ink)
+    }
+
+    private fun drawChairProp(
+        canvas: Canvas,
+        unit: Float,
+        accentColor: Int,
+        alphaInt: Int,
+        fill: Paint,
+        ink: Paint,
+    ) {
+        // Chair legs
+        fill.color = Color.argb(alphaInt, 120, 53, 15)
+        val legW = unit * 0.10f
+        val backLegL = RectF(-unit * 0.34f, -unit * 0.48f, -unit * 0.34f + legW, unit * 0.50f)
+        val frontLegR = RectF(unit * 0.24f, unit * 0.08f, unit * 0.24f + legW, unit * 0.50f)
+        val backLegR = RectF(-unit * 0.18f, unit * 0.08f, -unit * 0.18f + legW, unit * 0.44f)
+        canvas.drawRoundRect(backLegR, 4f, 4f, fill); canvas.drawRoundRect(backLegR, 4f, 4f, ink)
+        canvas.drawRoundRect(backLegL, 4f, 4f, fill); canvas.drawRoundRect(backLegL, 4f, 4f, ink)
+        canvas.drawRoundRect(frontLegR, 4f, 4f, fill); canvas.drawRoundRect(frontLegR, 4f, 4f, ink)
+
+        // Backrest & cushion seat
+        fill.color = accentColor
+        val backRest = RectF(-unit * 0.34f, -unit * 0.48f, unit * 0.04f, -unit * 0.08f)
+        canvas.drawRoundRect(backRest, 8f, 8f, fill)
+        canvas.drawRoundRect(backRest, 8f, 8f, ink)
+
+        val seat = RectF(-unit * 0.36f, unit * 0.02f, unit * 0.38f, unit * 0.16f)
+        canvas.drawRoundRect(seat, 8f, 8f, fill)
+        canvas.drawRoundRect(seat, 8f, 8f, ink)
+    }
+
+    private fun drawTreeProp(
+        canvas: Canvas,
+        unit: Float,
+        accentColor: Int,
+        alphaInt: Int,
+        timeMs: Long,
+        fill: Paint,
+        ink: Paint,
+    ) {
+        val sway = sin(timeMs * 0.0022f) * unit * 0.035f
+        // Trunk
+        fill.color = Color.argb(alphaInt, 120, 53, 15)
+        val trunk = RectF(-unit * 0.11f, -unit * 0.06f, unit * 0.11f, unit * 0.54f)
+        canvas.drawRoundRect(trunk, 6f, 6f, fill)
+        canvas.drawRoundRect(trunk, 6f, 6f, ink)
+
+        // Lush layered green leaf canopy
+        val darkLeaf = Color.argb(alphaInt, 21, 128, 61)
+        fill.color = darkLeaf
+        canvas.drawCircle(-unit * 0.24f + sway, -unit * 0.12f, unit * 0.28f, fill)
+        canvas.drawCircle(unit * 0.24f + sway, -unit * 0.12f, unit * 0.28f, fill)
+        canvas.drawCircle(-unit * 0.24f + sway, -unit * 0.12f, unit * 0.28f, ink)
+        canvas.drawCircle(unit * 0.24f + sway, -unit * 0.12f, unit * 0.28f, ink)
+
+        fill.color = accentColor
+        canvas.drawCircle(sway, -unit * 0.30f, unit * 0.34f, fill)
+        canvas.drawCircle(sway, -unit * 0.30f, unit * 0.34f, ink)
     }
 
     private fun drawOfficeDeskProp(

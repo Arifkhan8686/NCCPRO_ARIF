@@ -592,19 +592,19 @@ fun VideoPreviewStage(
                                     .testTag("preview_cartoon_layers_canvas"),
                             ) {
                                 drawIntoCanvas { composeCanvas ->
-                                    val native = composeCanvas.nativeCanvas
-                                    activeCartoonSpecs.forEach { spec ->
-                                        com.example.cartoon.CartoonRenderer.drawCartoonLayer(
-                                            canvas = native,
-                                            width = size.width,
-                                            height = size.height,
-                                            spec = spec,
-                                            globalTimeMs = snapshot.positionMs,
-                                            audioItems = audioTrackItems,
-                                            isSelected = false,
-                                            context = cartoonContext,
-                                        )
-                                    }
+                                    com.example.cartoon.CartoonRenderer.drawCartoonFrame(
+                                        canvas = composeCanvas.nativeCanvas,
+                                        width = size.width,
+                                        height = size.height,
+                                        backgroundStyle = com.example.cartoon.CartoonBackgroundStyle.VILLAGE_HILLS,
+                                        layers = activeCartoonSpecs,
+                                        globalTimeMs = snapshot.positionMs,
+                                        audioItems = audioTrackItems,
+                                        context = cartoonContext,
+                                        selectedLayerId = null,
+                                        showKeyframePath = false,
+                                        drawBackground = false,
+                                    )
                                 }
                             }
                         }

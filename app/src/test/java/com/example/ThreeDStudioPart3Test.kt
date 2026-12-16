@@ -57,7 +57,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33])
+@Config(sdk = [36])
 class ThreeDStudioPart3Test {
 
     @get:Rule

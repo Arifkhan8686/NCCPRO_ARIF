@@ -23,9 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AirlineSeatReclineNormal
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.MoodBad
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SelfImprovement
@@ -38,6 +43,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +66,7 @@ import com.example.ui.theme.ElectricBlueContainer
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NavyBorder
 import com.example.ui.theme.ProGold
+import com.example.ui.theme.StatusCrimson
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
@@ -70,9 +77,9 @@ private val ReadyDarkBorder = Color(0xFF23293A)
 
 /**
  * Ready-Made 1-Tap 2D Cartoon Library (TweenCraft / Chroma Toons style):
- * - People (10): Man, Woman, Boy, Girl, Child, Old Man, Police, Doctor, Businessman, Villager
- * - Animals (4): Horse, Dog, Cat, Cow
- * - Vehicles (4): Car, Bike, Auto/Bus, Truck
+ * - People (12): Man, Woman, Boy, Girl, Child, Old Man, Police Officer, Doctor, Businessman, Villager, Shopkeeper, Driver
+ * - Animals (5): Horse, Dog, Cat, Cow, Bull
+ * - Vehicles (6): Car, Bike, Auto, Bus, Truck, Bullock Cart
  * Renders crisp live 2D vector mini-previews directly on each card.
  */
 @Composable
@@ -265,8 +272,8 @@ private fun ReadyMadeActorCard(
 }
 
 /**
- * Compact dark CapCut-style Quick Action & Expression strip directly below the 2D Cartoon Stage.
- * Lets users toggle Idle, Walk, Run, Sit, Talk, Wave + Expressions + Scale slider in 1 tap.
+ * Compact dark CapCut-style Quick Action, Seating & Expression strip directly below the 2D Cartoon Stage.
+ * Lets users toggle Idle, Walk, Run, Pace/Roam, Sit, Sleep, Talk, Laugh, Cry, Wave + Vehicle Seating + Scale slider in 1 tap.
  */
 @Composable
 fun CartoonQuickActionBar(
@@ -275,30 +282,49 @@ fun CartoonQuickActionBar(
     onSelectExpression: (CartoonExpression) -> Unit,
     onScaleChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    vehiclesInScene: List<CartoonLayerSpec> = emptyList(),
+    onQuickBoardVehicle: (String, CartoonSeatRole) -> Unit = { _, _ -> },
+    onBoardActor: (String, String, CartoonSeatRole) -> Unit = { _, _, _ -> },
+    onExitVehicle: (String) -> Unit = {},
 ) {
     val isCharacter = selectedLayer.layerType == CartoonLayerType.CHARACTER
     val isVehicle = selectedLayer.actorKind.isVehicle
+    val isAnimal = selectedLayer.actorKind.isAnimal
+    val isPerson = selectedLayer.actorKind == CartoonActorKind.PERSON
 
-    val quickActions: List<Pair<CartoonAnimationType, ImageVector>> = if (isVehicle) {
-        listOf(
+    val quickActions: List<Pair<CartoonAnimationType, ImageVector>> = when {
+        isVehicle -> listOf(
             CartoonAnimationType.IDLE_BREATHING to Icons.Rounded.SelfImprovement,
             CartoonAnimationType.WALK_SLIDE to Icons.Rounded.DirectionsCar,
             CartoonAnimationType.RUN to Icons.AutoMirrored.Rounded.DirectionsRun,
+            CartoonAnimationType.PACE_ROAM to Icons.Rounded.Loop,
             CartoonAnimationType.BOUNCE to Icons.Rounded.WavingHand,
         )
-    } else {
-        listOf(
+        isAnimal -> listOf(
             CartoonAnimationType.IDLE_BREATHING to Icons.Rounded.SelfImprovement,
             CartoonAnimationType.WALK_SLIDE to Icons.AutoMirrored.Rounded.DirectionsWalk,
             CartoonAnimationType.RUN to Icons.AutoMirrored.Rounded.DirectionsRun,
+            CartoonAnimationType.PACE_ROAM to Icons.Rounded.Loop,
             CartoonAnimationType.SIT to Icons.Rounded.EventSeat,
+            CartoonAnimationType.SLEEP to Icons.Rounded.Bedtime,
+        )
+        else -> listOf(
+            CartoonAnimationType.IDLE_BREATHING to Icons.Rounded.SelfImprovement,
+            CartoonAnimationType.WALK_SLIDE to Icons.AutoMirrored.Rounded.DirectionsWalk,
+            CartoonAnimationType.RUN to Icons.AutoMirrored.Rounded.DirectionsRun,
+            CartoonAnimationType.PACE_ROAM to Icons.Rounded.Loop,
+            CartoonAnimationType.SIT to Icons.Rounded.EventSeat,
+            CartoonAnimationType.SLEEP to Icons.Rounded.Bedtime,
             CartoonAnimationType.TALK_MOUTH_FLAP to Icons.Rounded.RecordVoiceOver,
+            CartoonAnimationType.LAUGH_HAPPY to Icons.Rounded.Mood,
+            CartoonAnimationType.CRY_SAD to Icons.Rounded.MoodBad,
             CartoonAnimationType.WAVE_HAND to Icons.Rounded.WavingHand,
         )
     }
 
     val quickExpressions = listOf(
         CartoonExpression.HAPPY,
+        CartoonExpression.LAUGHING,
         CartoonExpression.ANGRY,
         CartoonExpression.SAD,
         CartoonExpression.SURPRISED,
@@ -332,7 +358,9 @@ fun CartoonQuickActionBar(
                             1.dp,
                             if (active) ProGold else ReadyDarkBorder,
                         ),
-                        modifier = Modifier.testTag("cartoon_quick_action_${action.id}"),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("cartoon_quick_action_${action.id}"),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -367,6 +395,7 @@ fun CartoonQuickActionBar(
                                 if (active) Color(0xFFFF3B5C) else ReadyDarkBorder,
                             ),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onSelectExpression(expr) }
                                 .testTag("cartoon_quick_expr_${expr.id}"),
@@ -384,6 +413,116 @@ fun CartoonQuickActionBar(
                                     color = if (active) Color(0xFFFF7A90) else TextSecondary,
                                     maxLines = 1,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1-Tap Vehicle Driver & Passenger Seating Strip
+            if (isVehicle) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cartoon_quick_seat_bar"),
+                ) {
+                    items(CartoonSeatRole.seatRoles, key = { it.id }) { role ->
+                        Surface(
+                            onClick = { onQuickBoardVehicle(selectedLayer.layerId, role) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = ReadyDarkCard,
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("cartoon_quick_board_${role.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AirlineSeatReclineNormal,
+                                    contentDescription = "Seat ${role.label}",
+                                    tint = ProGold,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "+ ${role.label}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ElectricCyan,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (isPerson && (vehiclesInScene.isNotEmpty() || selectedLayer.attachedVehicleId != null)) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cartoon_person_seat_bar"),
+                ) {
+                    if (selectedLayer.attachedVehicleId != null) {
+                        item("exit_seat") {
+                            Surface(
+                                onClick = { onExitVehicle(selectedLayer.layerId) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF28192A),
+                                border = BorderStroke(1.dp, StatusCrimson),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("cartoon_quick_exit_vehicle"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "Exit ${selectedLayer.seatRole.label}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusCrimson,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val firstVehicle = vehiclesInScene.first()
+                        items(CartoonSeatRole.seatRoles, key = { it.id }) { role ->
+                            Surface(
+                                onClick = { onBoardActor(selectedLayer.layerId, firstVehicle.layerId, role) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = ReadyDarkCard,
+                                border = BorderStroke(1.dp, ProGold.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("cartoon_quick_board_person_${role.id}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AirlineSeatReclineNormal,
+                                        contentDescription = "Ride ${firstVehicle.label} as ${role.label}",
+                                        tint = ProGold,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "${firstVehicle.label}: ${role.label}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }

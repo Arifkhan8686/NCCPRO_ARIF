@@ -101,17 +101,21 @@ class ReadyMadeCartoonStoryStudioTest {
     }
 
     @Test
-    fun all18ReadyMadeActorsAndNewBackgroundsRenderCrispPixelsAndRoundTripJson() {
-        assertEquals(10, CartoonReadyMadeActor.byCategory(CartoonActorCategory.PEOPLE).size)
-        assertEquals(4, CartoonReadyMadeActor.byCategory(CartoonActorCategory.ANIMALS).size)
-        assertEquals(4, CartoonReadyMadeActor.byCategory(CartoonActorCategory.VEHICLES).size)
+    fun all23ReadyMadeActorsAndNewBackgroundsRenderCrispPixelsAndRoundTripJson() {
+        assertEquals(12, CartoonReadyMadeActor.byCategory(CartoonActorCategory.PEOPLE).size)
+        assertEquals(5, CartoonReadyMadeActor.byCategory(CartoonActorCategory.ANIMALS).size)
+        assertEquals(6, CartoonReadyMadeActor.byCategory(CartoonActorCategory.VEHICLES).size)
 
         val actionsToVerify = listOf(
             CartoonAnimationType.IDLE_BREATHING,
             CartoonAnimationType.WALK_SLIDE,
             CartoonAnimationType.RUN,
+            CartoonAnimationType.PACE_ROAM,
             CartoonAnimationType.SIT,
+            CartoonAnimationType.SLEEP,
             CartoonAnimationType.TALK_MOUTH_FLAP,
+            CartoonAnimationType.LAUGH_HAPPY,
+            CartoonAnimationType.CRY_SAD,
         )
 
         CartoonReadyMadeActor.entries.forEach { actor ->
@@ -154,8 +158,9 @@ class ReadyMadeCartoonStoryStudioTest {
             }
         }
 
-        // Verify all 3 new illustrated scenes render multi-color vector backgrounds
+        // Verify all new illustrated scenes render multi-color vector backgrounds
         listOf(
+            CartoonBackgroundStyle.DUKAAN_SHOP,
             CartoonBackgroundStyle.FOREST_JUNGLE,
             CartoonBackgroundStyle.MARKET_BAZAAR,
             CartoonBackgroundStyle.NIGHT_ROOFTOP,

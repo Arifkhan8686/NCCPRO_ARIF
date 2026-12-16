@@ -311,26 +311,32 @@ fun CartoonStudioScreen(
                                 .background(NavyDeep)
                                 .border(1.5.dp, ElectricBlue.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                                 .onSizeChanged { canvasPxSize = it }
-                                .pointerInput(layers, playheadMs) {
-                                    detectTapGestures { tapOffset ->
-                                        val w = canvasPxSize.width.coerceAtLeast(1).toFloat()
-                                        val h = canvasPxSize.height.coerceAtLeast(1).toFloat()
-                                        val tapNormX = tapOffset.x / w
-                                        val tapNormY = tapOffset.y / h
-                                        val hit = layers
-                                            .filter { it.isVisible }
-                                            .sortedByDescending { it.zOrder }
-                                            .firstOrNull { layer ->
-                                                val evaluated = CartoonAnimationEngine.evaluateLayerAt(layer, playheadMs)
-                                                if (!evaluated.isActiveAtTime) return@firstOrNull false
-                                                val dist = hypot(evaluated.posX - tapNormX, evaluated.posY - tapNormY)
-                                                dist <= (0.20f * evaluated.scale.coerceIn(0.6f, 1.8f))
-                                            }
-                                        if (hit != null) {
-                                            viewModel.selectLayer(hit.layerId)
-                                        }
-                                    }
-                                }
+                                .pointerInput(layers, playheadMs, canvasPxSize) {
+                                     detectTapGestures { tapOffset ->
+                                         val w = canvasPxSize.width.coerceAtLeast(1).toFloat()
+                                         val h = canvasPxSize.height.coerceAtLeast(1).toFloat()
+                                         val tapNormX = tapOffset.x / w
+                                         val tapNormY = tapOffset.y / h
+                                         val hit = layers
+                                             .filter { it.isVisible }
+                                             .sortedByDescending { it.zOrder }
+                                             .firstOrNull { layer ->
+                                                 val evaluated = CartoonAnimationEngine.evaluateLayerWithHierarchy(
+                                                     spec = layer,
+                                                     allLayers = layers,
+                                                     globalTimeMs = playheadMs,
+                                                     canvasWidth = w,
+                                                     canvasHeight = h,
+                                                 )
+                                                 if (!evaluated.isActiveAtTime) return@firstOrNull false
+                                                 val dist = hypot(evaluated.posX - tapNormX, evaluated.posY - tapNormY)
+                                                 dist <= (0.20f * evaluated.scale.coerceIn(0.6f, 1.8f))
+                                             }
+                                         if (hit != null) {
+                                             viewModel.selectLayer(hit.layerId)
+                                         }
+                                     }
+                                 }
                                 .pointerInput(uiState.selectedLayerId, selectedLayer?.isLocked, canvasPxSize) {
                                     detectTransformGestures { _, pan, zoom, rotation ->
                                         val sel = selectedLayer ?: return@detectTransformGestures
@@ -549,8 +555,11 @@ fun CartoonStudioScreen(
                         }
                     }
 
-                    // 1-Tap Action (Idle, Walk, Run, Sit, Talk, Wave), Expression & Scale Bar directly below stage
+                    // 1-Tap Action (Idle, Walk, Run, Pace/Roam, Sit, Sleep, Talk, Laugh, Cry, Wave), Vehicle Seating & Scale Bar
                     if (selectedLayer != null) {
+                        val vehiclesInScene = layers.filter {
+                            it.layerType == CartoonLayerType.CHARACTER && it.actorKind.isVehicle
+                        }
                         CartoonQuickActionBar(
                             selectedLayer = selectedLayer,
                             onSelectAction = viewModel::applyQuickAction,
@@ -558,6 +567,10 @@ fun CartoonStudioScreen(
                             onScaleChange = { newScale ->
                                 viewModel.updateSelectedLayer { it.copy(scale = newScale.coerceIn(0.35f, 2.5f)) }
                             },
+                            vehiclesInScene = vehiclesInScene,
+                            onQuickBoardVehicle = viewModel::quickBoardVehicle,
+                            onBoardActor = viewModel::boardVehicle,
+                            onExitVehicle = viewModel::exitVehicle,
                         )
                     }
                 }
@@ -674,6 +687,9 @@ fun CartoonStudioScreen(
                                 onDuplicateCharacter = viewModel::duplicateLayer,
                                 onDeleteCharacter = viewModel::deleteLayer,
                                 onUpdateCharacter = viewModel::updateSelectedLayer,
+                                onBoardVehicle = viewModel::boardVehicle,
+                                onExitVehicle = viewModel::exitVehicle,
+                                onQuickBoardVehicle = viewModel::quickBoardVehicle,
                             )
                         }
 
@@ -756,6 +772,7 @@ fun CartoonStudioScreen(
                             onDeleteAudio = viewModel::deleteAudioTrackItem,
                             characters = layers.filter { it.layerType == CartoonLayerType.CHARACTER },
                             onAssignAudioToCharacter = viewModel::assignAudioToLayer,
+                            onGenerateTextToAudio = viewModel::generateTextToAudio,
                         )
 
                         CartoonInspectorTab.ANIMATE -> AnimateQuickPanel(
